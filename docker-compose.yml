@@ -1,0 +1,146 @@
+# Halyard demo stack: MinIO, coordinator, three storage nodes, gateway.
+# Gateway: http://localhost:8000   Coordinator API: http://localhost:7000
+# Node admin APIs (test only): n1 :18081, n2 :18082, n3 :18083
+# MinIO console: http://localhost:9001 (minioadmin / minioadmin)
+
+x-store-env: &store-env
+  DGIT_STORE: s3
+  DGIT_S3_ENDPOINT: http://minio:9000
+  DGIT_S3_BUCKET: halyard
+  DGIT_S3_REGION: us-east-1
+  DGIT_S3_ACCESS_KEY: minioadmin
+  DGIT_S3_SECRET_KEY: minioadmin
+  DGIT_COORDINATOR: http://coordinator:7000
+
+x-halyard: &halyard
+  build: .
+  image: halyard:dev
+  restart: unless-stopped
+
+services:
+  minio:
+    # Docker Hub minio/minio is no longer published; this is the same MinIO server.
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+
+  # Creates the bucket with a signed PUT and waits for MinIO to come up.
+  # (The Go services also create the bucket on startup.)
+  minio-init:
+    image: curlimages/curl:latest
+    depends_on:
+      - minio
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 60); do
+          code=$$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 \
+            --user minioadmin:minioadmin -X PUT http://minio:9000/halyard)
+          if [ "$$code" = 200 ] || [ "$$code" = 409 ]; then echo "bucket ready ($$code)"; exit 0; fi
+          sleep 1
+        done
+        echo "bucket init failed" >&2; exit 1
+
+  coordinator:
+    <<: *halyard
+    command: ["coordinator", "--listen", ":7000", "--ttl", "3s"]
+    environment: *store-env
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    ports:
+      - "7000:7000"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:7000/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  n1:
+    <<: *halyard
+    command: ["storage-node", "--name", "n1", "--listen", ":8080", "--advertise", "http://n1:8080",
+              "--gossip", ":9090", "--gossip-advertise", "n1:9090", "--data", "/data"]
+    environment: *store-env
+    depends_on: &node-deps
+      coordinator:
+        condition: service_healthy
+    volumes:
+      - n1-data:/data
+    ports:
+      - "18081:8080"
+    healthcheck: &node-health
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  n2:
+    <<: *halyard
+    command: ["storage-node", "--name", "n2", "--listen", ":8080", "--advertise", "http://n2:8080",
+              "--gossip", ":9090", "--gossip-advertise", "n2:9090", "--data", "/data"]
+    environment: *store-env
+    depends_on: *node-deps
+    volumes:
+      - n2-data:/data
+    ports:
+      - "18082:8080"
+    healthcheck: *node-health
+
+  n3:
+    <<: *halyard
+    command: ["storage-node", "--name", "n3", "--listen", ":8080", "--advertise", "http://n3:8080",
+              "--gossip", ":9090", "--gossip-advertise", "n3:9090", "--data", "/data"]
+    environment: *store-env
+    depends_on: *node-deps
+    volumes:
+      - n3-data:/data
+    ports:
+      - "18083:8080"
+    healthcheck: *node-health
+
+  gateway:
+    <<: *halyard
+    command: ["gateway", "--listen", ":8000"]
+    environment:
+      DGIT_COORDINATOR: http://coordinator:7000
+    depends_on:
+      n1:
+        condition: service_healthy
+      n2:
+        condition: service_healthy
+      n3:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Enable once the dashboard has a Dockerfile.
+  # dashboard:
+  #   build: ./dashboard
+  #   environment:
+  #     HALYARD_COORDINATOR: http://coordinator:7000
+  #     HALYARD_RESULTS_DIR: /results
+  #   volumes:
+  #     - ./benchmarks/results:/results:ro
+  #   ports:
+  #     - "3000:3000"
+  #   depends_on:
+  #     - coordinator
+
+volumes:
+  minio-data:
+  n1-data:
+  n2-data:
+  n3-data:
