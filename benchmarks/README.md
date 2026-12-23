@@ -59,6 +59,10 @@ Object storage bandwidth is `runs[].reps[].object_store` (bytes up and down, cal
 - Each point builds a fresh cluster, seeds a small repo, makes every node hold it, then runs a clone phase and a push phase, each with a discarded warmup period followed by a measured window. Throughput counts operations that completed inside the window. Clone clients are spread round robin over the replicas; push clients push pre-built commit chains (built with `git fast-import`) to their own branches through round robin nodes, so the window contains only pushes.
 - A push is acknowledged after the index CAS, i.e. durable and linearizable. `cas_conflicts_per_push` is the number of rejected CAS attempts per push, each of which forces a retry in `index.Publish`.
 
+## Group commit ablation (D6)
+
+`make bench-groupcommit-quick` / `make bench-groupcommit` run `-experiment groupcommit` and write `groupcommit-<profile>-<timestamp>.json` plus `charts/groupcommit-*.svg`. N real git clients (default 1, 4, 16, 64) push pre-built commits to N different branches of one repo through one halyard node, with `refs.Manager.NoBatch` false (group commit on) versus true (off), under SIMULATED low and high latency on `put` and `putif` (`-scale-put-low`, `-scale-put-high`). Reported per point: `pushes_per_s`, `push_p50_ms`/`p95`/`p99`, `putif_calls` and `putif_per_push` (CAS calls counted at the Store wrapper), `cas_conflicts` and `cas_conflicts_per_push` (rejected CAS, each is a retry), `index_batches`, `batched_entries`, `avg_batch_size`, `cpu_util_pct`. Result field `group_commit.series[].points[]` (`writers`, `summary`, `reps`).
+
 ## Running
 
 ```sh
@@ -81,7 +85,7 @@ make bench-quick
 
 Requirements: `git`, Go, Linux (`/proc`, `/sys` are read for system info and I/O accounting). The default scratch directory is `benchmarks/.work` (git ignored). Use a real disk: on tmpfs the disk I/O numbers are meaningless, and the result records `workdir_filesystem` so this is visible.
 
-Before running, close other heavy processes. The result stores `loadavg_1m_at_start` and `loadavg_1m_at_end`; a load average above the core count means the numbers are contaminated by other work.
+Before running, close other heavy processes. Policy: if the 1 minute load average at start or end exceeds 4 the run is flagged `exploratory_contended` in `meta`, the chart captions say EXPLORATORY, and the numbers must not be presented as clean. Every repetition also records `metrics.loadavg_1m`. The result stores `loadavg_1m_at_start` and `loadavg_1m_at_end`; a load average above the core count means the numbers are contaminated by other work.
 
 ## Methodology
 
@@ -107,6 +111,7 @@ One file per run: `results/<name>-<UTC timestamp>.json`. Charts are written to `
     go_version, git_version,
     cpu_model, cpu_cores, ram_total_mb, ram_available_mb_at_start,
     loadavg_1m_at_start, loadavg_1m_at_end,
+    exploratory_contended, exploratory_reason,   // true when either load value is above 4 (policy threshold)
     kernel, os, arch,
     workdir_filesystem, workdir_device, disk_type, disk_model
   },
@@ -135,6 +140,8 @@ One file per run: `results/<name>-<UTC timestamp>.json`. Charts are written to `
     wal_persistence[], replication_lag[], recovery[]: ScenarioRun,
     compaction: { status: "measured"|"skipped"|"failed", reason?, runs[]: ScenarioRun }
   },
+  group_commit?: { writer_counts[], window_seconds, window_warmup_seconds, description, caveat,   // only in -experiment groupcommit files
+                   series[]: { label, group_commit, sim_put_latency_ms, points[]: { writers, summary, reps[], skipped? } } },
   scaling?: {                                // only in -experiment scaling files
     replica_counts[], window_warmup_seconds, window_seconds, push_clients,
     clone_clients_per_replica, repo, caveat,
