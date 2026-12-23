@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 528" width="860" height="528" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: index length under two compaction rules</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: index length under two compaction rules</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">1</text>
+<line x1="74.0" y1="362.9" x2="710.0" y2="362.9" stroke="#e4e4e4"/>
+<text x="66.0" y="366.9" font-size="12" text-anchor="end" fill="#6b6b6b">2</text>
+<line x1="74.0" y1="337.5" x2="710.0" y2="337.5" stroke="#e4e4e4"/>
+<text x="66.0" y="341.5" font-size="12" text-anchor="end" fill="#6b6b6b">5</text>
+<line x1="74.0" y1="318.4" x2="710.0" y2="318.4" stroke="#e4e4e4"/>
+<text x="66.0" y="322.4" font-size="12" text-anchor="end" fill="#6b6b6b">10</text>
+<line x1="74.0" y1="299.3" x2="710.0" y2="299.3" stroke="#e4e4e4"/>
+<text x="66.0" y="303.3" font-size="12" text-anchor="end" fill="#6b6b6b">20</text>
+<line x1="74.0" y1="273.9" x2="710.0" y2="273.9" stroke="#e4e4e4"/>
+<text x="66.0" y="277.9" font-size="12" text-anchor="end" fill="#6b6b6b">50</text>
+<line x1="74.0" y1="254.8" x2="710.0" y2="254.8" stroke="#e4e4e4"/>
+<text x="66.0" y="258.8" font-size="12" text-anchor="end" fill="#6b6b6b">100</text>
+<line x1="74.0" y1="235.7" x2="710.0" y2="235.7" stroke="#e4e4e4"/>
+<text x="66.0" y="239.7" font-size="12" text-anchor="end" fill="#6b6b6b">200</text>
+<line x1="74.0" y1="210.3" x2="710.0" y2="210.3" stroke="#e4e4e4"/>
+<text x="66.0" y="214.3" font-size="12" text-anchor="end" fill="#6b6b6b">500</text>
+<line x1="74.0" y1="191.2" x2="710.0" y2="191.2" stroke="#e4e4e4"/>
+<text x="66.0" y="195.2" font-size="12" text-anchor="end" fill="#6b6b6b">1k</text>
+<line x1="74.0" y1="172.1" x2="710.0" y2="172.1" stroke="#e4e4e4"/>
+<text x="66.0" y="176.1" font-size="12" text-anchor="end" fill="#6b6b6b">2k</text>
+<line x1="74.0" y1="146.7" x2="710.0" y2="146.7" stroke="#e4e4e4"/>
+<text x="66.0" y="150.7" font-size="12" text-anchor="end" fill="#6b6b6b">5k</text>
+<line x1="74.0" y1="127.6" x2="710.0" y2="127.6" stroke="#e4e4e4"/>
+<text x="66.0" y="131.6" font-size="12" text-anchor="end" fill="#6b6b6b">10k</text>
+<line x1="74.0" y1="108.5" x2="710.0" y2="108.5" stroke="#e4e4e4"/>
+<text x="66.0" y="112.5" font-size="12" text-anchor="end" fill="#6b6b6b">20k</text>
+<line x1="74.0" y1="83.1" x2="710.0" y2="83.1" stroke="#e4e4e4"/>
+<text x="66.0" y="87.1" font-size="12" text-anchor="end" fill="#6b6b6b">50k</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">100k</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">10</text>
+<line x1="121.9" y1="382.0" x2="121.9" y2="64.0" stroke="#e4e4e4"/>
+<text x="121.9" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">20</text>
+<line x1="185.1" y1="382.0" x2="185.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="185.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">50</text>
+<line x1="233.0" y1="382.0" x2="233.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="233.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100</text>
+<line x1="280.9" y1="382.0" x2="280.9" y2="64.0" stroke="#e4e4e4"/>
+<text x="280.9" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">200</text>
+<line x1="344.1" y1="382.0" x2="344.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="344.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">500</text>
+<line x1="392.0" y1="382.0" x2="392.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="392.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1k</text>
+<line x1="439.9" y1="382.0" x2="439.9" y2="64.0" stroke="#e4e4e4"/>
+<text x="439.9" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">2k</text>
+<line x1="503.1" y1="382.0" x2="503.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="503.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">5k</text>
+<line x1="551.0" y1="382.0" x2="551.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="551.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">10k</text>
+<line x1="598.9" y1="382.0" x2="598.9" y2="64.0" stroke="#e4e4e4"/>
+<text x="598.9" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">20k</text>
+<line x1="662.1" y1="382.0" x2="662.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="662.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">50k</text>
+<line x1="710.0" y1="382.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="710.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100k</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">pushes since the start of the log</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">maximum pointers in the index</text>
+<polyline points="106.5,332.5 202.2,321.3 297.9,313.4 393.6,307.2 489.4,302.2 585.1,297.9 680.8,294.2" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="106.5" cy="332.5" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="202.2" cy="321.3" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="297.9" cy="313.4" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="393.6" cy="307.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="489.4" cy="302.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="585.1" cy="297.9" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="680.8" cy="294.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="106.5,311.2 202.2,284.6 297.9,256.5 393.6,218.7 489.4,181.7 585.1,144.8 680.8,106.3" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="106.5" cy="311.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="202.2" cy="284.6" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="297.9" cy="256.5" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="393.6" cy="218.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="489.4" cy="181.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="585.1" cy="144.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="680.8" cy="106.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="106.5,311.2 202.2,274.5 297.9,235.8 393.6,195.7 489.4,157.6 585.1,119.7 680.8,81.4" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="106.5" cy="311.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="202.2" cy="274.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="297.9" cy="235.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="393.6" cy="195.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="489.4" cy="157.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="585.1" cy="119.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="680.8" cy="81.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<polyline points="106.5,343.7 202.2,337.5 297.9,332.5 393.6,324.6 489.4,318.4 585.1,315.8 680.8,311.2" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="106.5" cy="343.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="202.2" cy="337.5" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="297.9" cy="332.5" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="393.6" cy="324.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="489.4" cy="318.4" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="585.1" cy="315.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="680.8" cy="311.2" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<polyline points="106.5,343.7 202.2,332.5 297.9,324.6 393.6,318.4 489.4,313.4 585.1,309.1 680.8,305.4" fill="none" stroke="#B8860B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="106.5" cy="343.7" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<circle cx="202.2" cy="332.5" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<circle cx="297.9" cy="324.6" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<circle cx="393.6" cy="318.4" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<circle cx="489.4" cy="313.4" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<circle cx="585.1" cy="309.1" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<circle cx="680.8" cy="305.4" r="3" fill="#fff" stroke="#B8860B" stroke-width="1.6"/>
+<polyline points="106.5,305.4 202.2,267.1 297.9,228.8 393.6,190.5 489.4,152.3 585.1,114.0 680.8,75.7" fill="none" stroke="#444444" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<text x="689.8" y="79.7" font-size="12.5" font-weight="600" fill="#444444">no compaction</text>
+<text x="689.8" y="93.7" font-size="12.5" font-weight="600" fill="#009E73">tier rule, lognormal sigma 0.8</text>
+<text x="689.8" y="110.3" font-size="12.5" font-weight="600" fill="#D55E00">tier rule, lognormal sigma 0.3</text>
+<text x="689.8" y="298.2" font-size="12.5" font-weight="600" fill="#0072B2">tier rule, identical 64 KiB</text>
+<text x="689.8" y="312.2" font-size="12.5" font-weight="600" fill="#B8860B">ratio rule, identical 64 KiB</text>
+<text x="689.8" y="326.2" font-size="12.5" font-weight="600" fill="#CC79A7">ratio rule, lognormal sigma 0.8</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Tier rule = internal/compaction: tier = bitlen(size/4096)/2, merge the trailing run of same-tier pointers when it has at least 4. Ratio</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">rule = design note D15: merge the last two pointers while the earlier is smaller than 2x the later. Compaction runs to a fixpoint after</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">every push, no time dimension; a merged pack is the sum of its inputs (no deduplication, shrink 1.00). Pack size median 48 KiB</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">(lognormal) or 64 KiB (identical). Seed 1. Simulated data: not a measurement of any real system.</text>
+</svg>

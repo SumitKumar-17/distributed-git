@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 546" width="860" height="546" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: CAS conflicts per push versus writer nodes</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: CAS conflicts per push versus writer nodes</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">0</text>
+<line x1="74.0" y1="276.0" x2="710.0" y2="276.0" stroke="#e4e4e4"/>
+<text x="66.0" y="280.0" font-size="12" text-anchor="end" fill="#6b6b6b">5</text>
+<line x1="74.0" y1="170.0" x2="710.0" y2="170.0" stroke="#e4e4e4"/>
+<text x="66.0" y="174.0" font-size="12" text-anchor="end" fill="#6b6b6b">10</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">15</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1</text>
+<line x1="169.7" y1="382.0" x2="169.7" y2="64.0" stroke="#e4e4e4"/>
+<text x="169.7" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">2</text>
+<line x1="265.5" y1="382.0" x2="265.5" y2="64.0" stroke="#e4e4e4"/>
+<text x="265.5" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">4</text>
+<line x1="361.2" y1="382.0" x2="361.2" y2="64.0" stroke="#e4e4e4"/>
+<text x="361.2" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">8</text>
+<line x1="456.9" y1="382.0" x2="456.9" y2="64.0" stroke="#e4e4e4"/>
+<text x="456.9" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">16</text>
+<line x1="552.6" y1="382.0" x2="552.6" y2="64.0" stroke="#e4e4e4"/>
+<text x="552.6" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">32</text>
+<line x1="648.4" y1="382.0" x2="648.4" y2="64.0" stroke="#e4e4e4"/>
+<text x="648.4" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">64</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">nodes that may publish to the index (any-node writers)</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">failed conditional PUTs per acknowledged push</text>
+<polyline points="74.0,380.7 169.7,370.1 225.7,359.9 265.5,351.8 321.5,338.4 361.2,327.2 417.2,306.7 456.9,288.1 512.9,254.9 552.6,226.0 608.6,168.0 648.4,114.7" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="380.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="169.7" cy="370.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="225.7" cy="359.9" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="265.5" cy="351.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="321.5" cy="338.4" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="361.2" cy="327.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="417.2" cy="306.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="456.9" cy="288.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="512.9" cy="254.9" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="552.6" cy="226.0" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="608.6" cy="168.0" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="648.4" cy="114.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="74.0,380.3 169.7,370.8 225.7,363.1 265.5,356.7 321.5,347.8 361.2,340.3 417.2,326.9 456.9,315.2 512.9,297.1 552.6,280.1 608.6,243.9 648.4,211.8" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="380.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="169.7" cy="370.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="225.7" cy="363.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="265.5" cy="356.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="321.5" cy="347.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="361.2" cy="340.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="417.2" cy="326.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="456.9" cy="315.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="512.9" cy="297.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="552.6" cy="280.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="608.6" cy="243.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="648.4" cy="211.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="74.0,380.2 169.7,376.2 225.7,376.0 265.5,375.1 321.5,374.2 361.2,373.2 417.2,371.8 456.9,373.0 512.9,372.3 552.6,372.2 608.6,372.5 648.4,372.6" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="380.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="169.7" cy="376.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="225.7" cy="376.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="265.5" cy="375.1" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="321.5" cy="374.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="361.2" cy="373.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="417.2" cy="371.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="456.9" cy="373.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="512.9" cy="372.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="552.6" cy="372.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="608.6" cy="372.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="648.4" cy="372.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<polyline points="74.0,379.5 169.7,373.1 225.7,371.6 265.5,371.2 321.5,370.0 361.2,368.7 417.2,367.4 456.9,367.8 512.9,367.3 552.6,366.1 608.6,367.3 648.4,366.7" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="379.5" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="169.7" cy="373.1" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="225.7" cy="371.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="265.5" cy="371.2" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="321.5" cy="370.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="361.2" cy="368.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="417.2" cy="367.4" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="456.9" cy="367.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="512.9" cy="367.3" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="552.6" cy="366.1" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="608.6" cy="367.3" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="648.4" cy="366.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<polyline points="74.0,380.8 169.7,378.5 225.7,378.1 265.5,377.9 321.5,377.9 361.2,377.9 417.2,378.0 456.9,378.1 512.9,378.0 552.6,378.0 608.6,378.0 648.4,378.1" fill="none" stroke="#444444" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="74.0" cy="380.8" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="169.7" cy="378.5" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="225.7" cy="378.1" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="265.5" cy="377.9" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="321.5" cy="377.9" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="361.2" cy="377.9" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="417.2" cy="378.0" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="456.9" cy="378.1" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="512.9" cy="378.0" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="552.6" cy="378.0" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="608.6" cy="378.0" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<circle cx="648.4" cy="378.1" r="3" fill="#fff" stroke="#444444" stroke-width="1.6"/>
+<text x="657.4" y="118.7" font-size="12.5" font-weight="600" fill="#0072B2">standard, saturating (1 pusher per node)</text>
+<text x="657.4" y="215.8" font-size="12.5" font-weight="600" fill="#D55E00">express, saturating</text>
+<text x="657.4" y="370.7" font-size="12.5" font-weight="600" fill="#CC79A7">express, 50 pushes/s offered</text>
+<text x="657.4" y="384.7" font-size="12.5" font-weight="600" fill="#009E73">standard, 10 pushes/s offered</text>
+<text x="657.4" y="398.7" font-size="12.5" font-weight="600" fill="#444444">primary-only writer (any load)</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: WAL on object store, pack and entry PUT in parallel, then GET index, conditional PUT, CAS retry with jittered exponential</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">backoff (2 to 100 ms). Assumed store classes (free parameters): standard PUT median 25 ms, express 6 ms. Local receive cost median 8 ms</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">on 16 cores, pack median 0 KiB, index CPU 0.3 ms + 6 us per pointer, compaction on, seed 1. Each node serializes its own publishes</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">(local ref lock) so conflicts are only between nodes; no group commit. Different branches, so a conflict costs a retry but never a</text>
+<text x="74" y="530" font-size="11.5" fill="#6b6b6b">rejected push. Simulated data: not a measurement of any real system.</text>
+</svg>

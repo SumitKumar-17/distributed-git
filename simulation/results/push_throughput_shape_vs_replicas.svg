@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 564" width="860" height="564" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: push throughput versus replicas, relative to R = 3</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: push throughput versus replicas, relative to R = 3</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">0</text>
+<line x1="74.0" y1="332.3" x2="710.0" y2="332.3" stroke="#e4e4e4"/>
+<text x="66.0" y="336.3" font-size="12" text-anchor="end" fill="#6b6b6b">0.25</text>
+<line x1="74.0" y1="282.6" x2="710.0" y2="282.6" stroke="#e4e4e4"/>
+<text x="66.0" y="286.6" font-size="12" text-anchor="end" fill="#6b6b6b">0.5</text>
+<line x1="74.0" y1="232.9" x2="710.0" y2="232.9" stroke="#e4e4e4"/>
+<text x="66.0" y="236.9" font-size="12" text-anchor="end" fill="#6b6b6b">0.75</text>
+<line x1="74.0" y1="183.2" x2="710.0" y2="183.2" stroke="#e4e4e4"/>
+<text x="66.0" y="187.2" font-size="12" text-anchor="end" fill="#6b6b6b">1</text>
+<line x1="74.0" y1="133.6" x2="710.0" y2="133.6" stroke="#e4e4e4"/>
+<text x="66.0" y="137.6" font-size="12" text-anchor="end" fill="#6b6b6b">1.25</text>
+<line x1="74.0" y1="83.9" x2="710.0" y2="83.9" stroke="#e4e4e4"/>
+<text x="66.0" y="87.9" font-size="12" text-anchor="end" fill="#6b6b6b">1.5</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1</text>
+<line x1="175.1" y1="382.0" x2="175.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="175.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">3</text>
+<line x1="286.0" y1="382.0" x2="286.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="286.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">10</text>
+<line x1="387.1" y1="382.0" x2="387.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="387.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">30</text>
+<line x1="498.0" y1="382.0" x2="498.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="498.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100</text>
+<line x1="599.1" y1="382.0" x2="599.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="599.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">300</text>
+<line x1="710.0" y1="382.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="710.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1k</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">replicas R</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">pushes per second relative to R = 3</text>
+<polyline points="74.0,183.2 175.1,183.2 286.0,183.2 370.4,183.2 434.2,183.2 471.5,183.2 498.0,183.2 582.4,183.2 646.2,183.2 710.0,183.2" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="175.1" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="286.0" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="370.4" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="434.2" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="471.5" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="498.0" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="582.4" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="646.2" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="710.0" cy="183.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="74.0,183.2 175.1,183.2 286.0,183.2 370.4,183.2 434.2,183.2 471.5,183.2 498.0,183.2 582.4,183.2 646.2,183.2 710.0,183.2" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="175.1" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="286.0" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="370.4" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="434.2" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="471.5" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="498.0" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="582.4" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="646.2" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="710.0" cy="183.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="74.0,183.2 175.1,183.2 286.0,183.3 370.4,183.3 434.2,183.4 471.5,185.0 498.0,186.4 582.4,192.7 646.2,184.0 710.0,178.6" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="183.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="175.1" cy="183.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="286.0" cy="183.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="370.4" cy="183.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="434.2" cy="183.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="471.5" cy="185.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="498.0" cy="186.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="582.4" cy="192.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="646.2" cy="184.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="710.0" cy="178.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<polyline points="74.0,143.1 175.1,183.2 286.0,205.0 370.4,221.7 434.2,229.3 471.5,232.4 498.0,235.6 582.4,238.0 646.2,247.9 710.0,252.7" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="74.0" cy="143.1" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="175.1" cy="183.2" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="286.0" cy="205.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="370.4" cy="221.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="434.2" cy="229.3" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="471.5" cy="232.4" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="498.0" cy="235.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="582.4" cy="238.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="646.2" cy="247.9" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="710.0" cy="252.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<text x="719.0" y="182.6" font-size="12.5" font-weight="600" fill="#009E73">WAL express, batch 16</text>
+<text x="719.0" y="196.6" font-size="12.5" font-weight="600" fill="#0072B2">WAL standard, batch 1</text>
+<text x="719.0" y="210.6" font-size="12.5" font-weight="600" fill="#D55E00">WAL express, batch 1</text>
+<text x="719.0" y="256.7" font-size="12.5" font-weight="600" fill="#CC79A7">3PC, 5 ms lognormal</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: WAL on object store, pack and entry PUT in parallel, then GET index, conditional PUT, CAS retry with jittered exponential</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">backoff (2 to 100 ms). Assumed store classes (free parameters): standard PUT median 25 ms, express 6 ms. Local receive cost median 8 ms</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">on 16 cores, pack median 0 KiB, index CPU 0.3 ms + 6 us per pointer, compaction on, seed 1. In the WAL model replicas are not on the</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">commit path, so the only R dependent cost is the UDP hint send on the primary (3 us per replica per published batch); flatness is a</text>
+<text x="74" y="530" font-size="11.5" fill="#6b6b6b">property of the model by construction. 3PC: median 5 ms lognormal sigma 0.30, see tpc_throughput_vs_replicas. Simulated data: not a</text>
+<text x="74" y="548" font-size="11.5" fill="#6b6b6b">measurement of any real system.</text>
+</svg>

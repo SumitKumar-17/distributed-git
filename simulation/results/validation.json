@@ -1,0 +1,116 @@
+{
+  "calibration": {
+    "source_file": "quick-20261223T061527Z.json",
+    "git_commit": "6f26840ad49a62c76327e737f0f5cdffab38f821",
+    "git_dirty": true,
+    "cpu_model": "Intel(R) Core(TM) i5-6300U CPU @ 2.40GHz",
+    "cpu_cores": 4,
+    "loadavg_1m_at_start": 14.71,
+    "note": "Values copied by hand from benchmarks/results/quick-20261223T061527Z.json (profile quick, 3 repetitions, host heavily loaded by other agents: load average 14.7 at start). The file was later removed from benchmarks/results, so this snapshot keeps the calibration reproducible. Re-create it with: hsim calibrate -out simulation/calibration.json",
+    "push_baseline_p50_ms": 63.2,
+    "push_sync_replica_p50_ms": 71.2,
+    "push_sync_replica_sim_p50_ms": 79.7,
+    "sync_replica_sim_one_way_ms": 5,
+    "sync_replica_count": 3,
+    "clone_baseline_p50_ms": 60.6,
+    "wal_total_p50_ms": {
+      "1024": 16.91,
+      "256": 9.48,
+      "4": 6.868
+    },
+    "wal_total_sim_p50_ms": {
+      "1024": 46.14,
+      "256": 32.55,
+      "4": 27.54
+    },
+    "wal_injected_store_ms": 5,
+    "lag_gossip_p50_ms": 8.38,
+    "lag_gossip_max_ms": 15.64,
+    "lag_anti_entropy_only_p50_ms": 58.76,
+    "lag_anti_entropy_only_max_ms": 104.3,
+    "anti_entropy_interval_ms": 100
+  },
+  "label": "SIMULATION validation against small scale measurements",
+  "rows": [
+    {
+      "group": "wal_persistence",
+      "case": "4 KiB payload, 5 ms injected per store op",
+      "metric": "push persistence p50 (ms)",
+      "measured": 27.54,
+      "predicted": 26.86800000817584,
+      "error_pct": -2.440087116282347,
+      "kind": "prediction",
+      "note": "local cost fitted without injected latency; model adds 2 sequential PUTs, 1 GET, 1 conditional PUT (the implementation stages sequentially)"
+    },
+    {
+      "group": "wal_persistence",
+      "case": "256 KiB payload, 5 ms injected per store op",
+      "metric": "push persistence p50 (ms)",
+      "measured": 32.55,
+      "predicted": 29.48000000817592,
+      "error_pct": -9.431643600073967,
+      "kind": "prediction",
+      "note": "local cost fitted without injected latency; model adds 2 sequential PUTs, 1 GET, 1 conditional PUT (the implementation stages sequentially)"
+    },
+    {
+      "group": "wal_persistence",
+      "case": "1024 KiB payload, 5 ms injected per store op",
+      "metric": "push persistence p50 (ms)",
+      "measured": 46.14,
+      "predicted": 36.91000000817587,
+      "error_pct": -20.00433461600375,
+      "kind": "prediction",
+      "note": "local cost fitted without injected latency; model adds 2 sequential PUTs, 1 GET, 1 conditional PUT (the implementation stages sequentially)"
+    },
+    {
+      "group": "sync_replica",
+      "case": "R=3, no injected latency",
+      "metric": "push p50 (ms)",
+      "measured": 71.2,
+      "predicted": 63.19999999999982,
+      "error_pct": -11.235955056180034,
+      "kind": "prediction",
+      "note": "service time = measured baseline push p50 on every replica, fixed (no variance); measured many-small-commits workload, single client"
+    },
+    {
+      "group": "sync_replica",
+      "case": "R=3, 5 ms one-way to remote replicas",
+      "metric": "push p50 (ms)",
+      "measured": 79.7,
+      "predicted": 78.19999999999982,
+      "error_pct": -1.882057716436869,
+      "kind": "prediction",
+      "note": "service time = measured baseline push p50 on every replica, fixed (no variance); measured many-small-commits workload, single client"
+    },
+    {
+      "group": "replication_lag",
+      "case": "gossip, no loss",
+      "metric": "lag p50 (ms)",
+      "measured": 8.38,
+      "predicted": 8.38,
+      "error_pct": 0,
+      "kind": "calibration",
+      "note": "apply cost fitted so that this matches"
+    },
+    {
+      "group": "replication_lag",
+      "case": "anti-entropy only, 100 ms interval",
+      "metric": "lag p50 (ms)",
+      "measured": 58.76,
+      "predicted": 58.06812225874923,
+      "error_pct": -1.1774638210530477,
+      "kind": "prediction"
+    },
+    {
+      "group": "replication_lag",
+      "case": "anti-entropy only, 100 ms interval",
+      "metric": "lag max (ms)",
+      "measured": 104.3,
+      "predicted": 108.07408345355799,
+      "error_pct": 3.6184884501994174,
+      "kind": "prediction",
+      "note": "the measured maximum comes from a handful of samples, the simulated one from 40000"
+    }
+  ],
+  "tables": {}
+}

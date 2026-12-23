@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 546" width="860" height="546" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: 3PC with one replica offline</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: 3PC with one replica offline</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">0.1</text>
+<line x1="74.0" y1="350.1" x2="710.0" y2="350.1" stroke="#e4e4e4"/>
+<text x="66.0" y="354.1" font-size="12" text-anchor="end" fill="#6b6b6b">0.2</text>
+<line x1="74.0" y1="307.9" x2="710.0" y2="307.9" stroke="#e4e4e4"/>
+<text x="66.0" y="311.9" font-size="12" text-anchor="end" fill="#6b6b6b">0.5</text>
+<line x1="74.0" y1="276.0" x2="710.0" y2="276.0" stroke="#e4e4e4"/>
+<text x="66.0" y="280.0" font-size="12" text-anchor="end" fill="#6b6b6b">1</text>
+<line x1="74.0" y1="244.1" x2="710.0" y2="244.1" stroke="#e4e4e4"/>
+<text x="66.0" y="248.1" font-size="12" text-anchor="end" fill="#6b6b6b">2</text>
+<line x1="74.0" y1="201.9" x2="710.0" y2="201.9" stroke="#e4e4e4"/>
+<text x="66.0" y="205.9" font-size="12" text-anchor="end" fill="#6b6b6b">5</text>
+<line x1="74.0" y1="170.0" x2="710.0" y2="170.0" stroke="#e4e4e4"/>
+<text x="66.0" y="174.0" font-size="12" text-anchor="end" fill="#6b6b6b">10</text>
+<line x1="74.0" y1="138.1" x2="710.0" y2="138.1" stroke="#e4e4e4"/>
+<text x="66.0" y="142.1" font-size="12" text-anchor="end" fill="#6b6b6b">20</text>
+<line x1="74.0" y1="95.9" x2="710.0" y2="95.9" stroke="#e4e4e4"/>
+<text x="66.0" y="99.9" font-size="12" text-anchor="end" fill="#6b6b6b">50</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">100</text>
+<line x1="225.7" y1="382.0" x2="225.7" y2="64.0" stroke="#e4e4e4"/>
+<text x="225.7" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">3</text>
+<line x1="296.3" y1="382.0" x2="296.3" y2="64.0" stroke="#e4e4e4"/>
+<text x="296.3" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">5</text>
+<line x1="392.0" y1="382.0" x2="392.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="392.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">10</text>
+<line x1="518.5" y1="382.0" x2="518.5" y2="64.0" stroke="#e4e4e4"/>
+<text x="518.5" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">25</text>
+<line x1="614.3" y1="382.0" x2="614.3" y2="64.0" stroke="#e4e4e4"/>
+<text x="614.3" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">50</text>
+<line x1="710.0" y1="382.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="710.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">replicas R</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">pushes per second</text>
+<polyline points="225.7,123.5 296.3,122.7 377.4,122.0 518.5,120.4 710.0,120.7" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="225.7" cy="123.5" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="296.3" cy="122.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="377.4" cy="122.0" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="518.5" cy="120.4" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="710.0" cy="120.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="225.7,128.3 296.3,125.8 377.4,123.6 518.5,120.7 710.0,120.7" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="225.7" cy="128.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="296.3" cy="125.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="377.4" cy="123.6" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="518.5" cy="120.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="710.0" cy="120.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="225.7,327.2 296.3,327.3 377.4,327.3 518.5,327.4 710.0,327.4" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="225.7" cy="327.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="296.3" cy="327.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="377.4" cy="327.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="518.5" cy="327.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="710.0" cy="327.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<polyline points="225.7,131.1 296.3,133.6 377.4,136.0 518.5,141.0 710.0,144.9" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="225.7" cy="131.1" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="296.3" cy="133.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="377.4" cy="136.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="518.5" cy="141.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="710.0" cy="144.9" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<text x="719.0" y="124.7" font-size="12.5" font-weight="600" fill="#0072B2">quorum, all online</text>
+<text x="719.0" y="138.7" font-size="12.5" font-weight="600" fill="#D55E00">quorum, 1 replica offline</text>
+<text x="719.0" y="152.7" font-size="12.5" font-weight="600" fill="#CC79A7">all acks, all online</text>
+<text x="719.0" y="331.4" font-size="12.5" font-weight="600" fill="#009E73">all acks, 1 offline (1 s timeout per phase)</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: Spokes style synchronous replication, 3 round trips under one per-repository lock after a pack fan-out; each phase waits for the</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">slowest replica. Replica CPU 1 ms per phase and 5 ms to index the pack, pack 64 KiB over a 10 Gbps egress link, 64 closed-loop pushers,</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">seed 1. Median one-way latency 5 ms, lognormal. With a quorum ack rule the offline replica is simply not waited for; with an all-acks</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">rule the coordinator is modelled as waiting a 1 s timeout in every phase before proceeding (a simplification). When more than R minus</text>
+<text x="74" y="530" font-size="11.5" fill="#6b6b6b">quorum replicas are offline pushes cannot commit (recorded as failed in the CSV). Simulated data: not a measurement of any real system.</text>
+</svg>

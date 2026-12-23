@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 528" width="860" height="528" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: p99 replication lag versus anti-entropy interval</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: p99 replication lag versus anti-entropy interval</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">100</text>
+<line x1="74.0" y1="334.1" x2="710.0" y2="334.1" stroke="#e4e4e4"/>
+<text x="66.0" y="338.1" font-size="12" text-anchor="end" fill="#6b6b6b">200</text>
+<line x1="74.0" y1="270.9" x2="710.0" y2="270.9" stroke="#e4e4e4"/>
+<text x="66.0" y="274.9" font-size="12" text-anchor="end" fill="#6b6b6b">500</text>
+<line x1="74.0" y1="223.0" x2="710.0" y2="223.0" stroke="#e4e4e4"/>
+<text x="66.0" y="227.0" font-size="12" text-anchor="end" fill="#6b6b6b">1k</text>
+<line x1="74.0" y1="175.1" x2="710.0" y2="175.1" stroke="#e4e4e4"/>
+<text x="66.0" y="179.1" font-size="12" text-anchor="end" fill="#6b6b6b">2k</text>
+<line x1="74.0" y1="111.9" x2="710.0" y2="111.9" stroke="#e4e4e4"/>
+<text x="66.0" y="115.9" font-size="12" text-anchor="end" fill="#6b6b6b">5k</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">10k</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100</text>
+<line x1="200.5" y1="382.0" x2="200.5" y2="64.0" stroke="#e4e4e4"/>
+<text x="200.5" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">250</text>
+<line x1="296.3" y1="382.0" x2="296.3" y2="64.0" stroke="#e4e4e4"/>
+<text x="296.3" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">500</text>
+<line x1="392.0" y1="382.0" x2="392.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="392.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1k</text>
+<line x1="487.7" y1="382.0" x2="487.7" y2="64.0" stroke="#e4e4e4"/>
+<text x="487.7" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">2k</text>
+<line x1="614.3" y1="382.0" x2="614.3" y2="64.0" stroke="#e4e4e4"/>
+<text x="614.3" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">5k</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">anti-entropy interval (ms)</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">per replica p99 lag (ms)</text>
+<polyline points="74.0,366.2 200.5,316.1 296.3,273.2 392.0,227.9 487.7,181.4 614.3,119.0" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="366.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="200.5" cy="316.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="296.3" cy="273.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="392.0" cy="227.9" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="487.7" cy="181.4" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="614.3" cy="119.0" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="74.0,359.4 200.5,310.3 296.3,267.4 392.0,221.9 487.7,175.3 614.3,112.8" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="359.4" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="200.5" cy="310.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="296.3" cy="267.4" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="392.0" cy="221.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="487.7" cy="175.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="614.3" cy="112.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="74.0,357.3 200.5,309.1 296.3,266.6 392.0,221.2 487.7,174.6 614.3,112.1" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="357.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="200.5" cy="309.1" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="296.3" cy="266.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="392.0" cy="221.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="487.7" cy="174.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="614.3" cy="112.1" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<text x="623.3" y="116.1" font-size="12.5" font-weight="600" fill="#009E73">loss 1</text>
+<text x="623.3" y="130.1" font-size="12.5" font-weight="600" fill="#D55E00">loss 0.5</text>
+<text x="623.3" y="144.1" font-size="12.5" font-weight="600" fill="#0072B2">loss 0.1</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: for every entry and replica, a UDP hint (lost with the stated probability, otherwise delivered after a lognormal delay, median</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">1.0 ms) races a periodic anti-entropy poll every 1000 ms at a random phase; the winner triggers a catch-up of two object store GETs</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">plus 3 ms median apply. 10 replicas, 3000 pushes, seed 1. Monte Carlo composition of independent delays, no queueing. Simulated data:</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">not a measurement of any real system.</text>
+</svg>

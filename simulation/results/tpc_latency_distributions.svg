@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 528" width="860" height="528" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: 3PC throughput under three latency shapes (median 5 ms)</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: 3PC throughput under three latency shapes (median 5 ms)</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">0</text>
+<line x1="74.0" y1="302.5" x2="710.0" y2="302.5" stroke="#e4e4e4"/>
+<text x="66.0" y="306.5" font-size="12" text-anchor="end" fill="#6b6b6b">10</text>
+<line x1="74.0" y1="223.0" x2="710.0" y2="223.0" stroke="#e4e4e4"/>
+<text x="66.0" y="227.0" font-size="12" text-anchor="end" fill="#6b6b6b">20</text>
+<line x1="74.0" y1="143.5" x2="710.0" y2="143.5" stroke="#e4e4e4"/>
+<text x="66.0" y="147.5" font-size="12" text-anchor="end" fill="#6b6b6b">30</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">40</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1</text>
+<line x1="175.1" y1="382.0" x2="175.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="175.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">3</text>
+<line x1="286.0" y1="382.0" x2="286.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="286.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">10</text>
+<line x1="387.1" y1="382.0" x2="387.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="387.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">30</text>
+<line x1="498.0" y1="382.0" x2="498.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="498.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100</text>
+<line x1="599.1" y1="382.0" x2="599.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="599.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">300</text>
+<line x1="710.0" y1="382.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="710.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1k</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">replicas R</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">pushes per second</text>
+<polyline points="74.0,141.1 137.8,141.1 175.1,141.1 222.2,141.1 265.5,141.1 302.8,141.1 370.4,141.1 434.2,141.1 471.5,141.1 498.0,141.1 582.4,144.8 646.2,169.7 710.0,230.4" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="137.8" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="175.1" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="222.2" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="265.5" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="302.8" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="370.4" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="434.2" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="471.5" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="498.0" cy="141.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="582.4" cy="144.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="646.2" cy="169.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="710.0" cy="230.4" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="74.0,162.3 137.8,185.7 175.1,194.7 222.2,205.7 265.5,215.2 302.8,220.9 370.4,231.0 434.2,238.1 471.5,241.9 498.0,243.3 582.4,247.9 646.2,258.2 710.0,262.4" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="162.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="137.8" cy="185.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="175.1" cy="194.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="222.2" cy="205.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="265.5" cy="215.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="302.8" cy="220.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="370.4" cy="231.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="434.2" cy="238.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="471.5" cy="241.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="498.0" cy="243.3" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="582.4" cy="247.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="646.2" cy="258.2" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="710.0" cy="262.4" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="74.0,179.8 137.8,217.2 175.1,237.2 222.2,258.5 265.5,277.6 302.8,293.9 370.4,316.7 434.2,330.7 471.5,336.0 498.0,339.4 582.4,345.3 646.2,348.5 710.0,351.8" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="179.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="137.8" cy="217.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="175.1" cy="237.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="222.2" cy="258.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="265.5" cy="277.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="302.8" cy="293.9" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="370.4" cy="316.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="434.2" cy="330.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="471.5" cy="336.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="498.0" cy="339.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="582.4" cy="345.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="646.2" cy="348.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="710.0" cy="351.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<text x="719.0" y="234.4" font-size="12.5" font-weight="600" fill="#0072B2">fixed</text>
+<text x="719.0" y="266.4" font-size="12.5" font-weight="600" fill="#D55E00">lognormal</text>
+<text x="719.0" y="355.8" font-size="12.5" font-weight="600" fill="#009E73">bimodal</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: Spokes style synchronous replication, 3 round trips under one per-repository lock after a pack fan-out; each phase waits for the</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">slowest replica. Replica CPU 1 ms per phase and 5 ms to index the pack, pack 64 KiB over a 10 Gbps egress link, 64 closed-loop pushers,</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">seed 1. Lognormal sigma 0.30; bimodal adds a slow mode of probability 0.02 and 8x the median. Simulated data: not a measurement of any</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">real system.</text>
+</svg>

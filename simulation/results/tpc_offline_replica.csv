@@ -1,0 +1,26 @@
+case,replicas,offline,ack,pushes_per_s,push_p50_ms,failed
+"quorum, all online",3,0,quorum,27.481,2173.35,false
+"quorum, all online",5,0,quorum,27.9474,2135.67,false
+"quorum, all online",9,0,quorum,28.3473,2129.57,false
+"quorum, all online",25,0,quorum,29.3746,2036.92,false
+"quorum, all online",100,0,quorum,29.1985,1891.81,false
+"quorum, 1 replica offline",3,1,quorum,24.7315,2346.76,false
+"quorum, 1 replica offline",5,1,quorum,26.1077,2256.24,false
+"quorum, 1 replica offline",9,1,quorum,27.3744,2146.24,false
+"quorum, 1 replica offline",25,1,quorum,29.1919,2038.35,false
+"quorum, 1 replica offline",100,1,quorum,29.1504,1904.82,false
+"all acks, 1 offline (1 s timeout per phase)",3,1,all,0.3289,155347,false
+"all acks, 1 offline (1 s timeout per phase)",5,1,all,0.328459,155573,false
+"all acks, 1 offline (1 s timeout per phase)",9,1,all,0.328083,155770,false
+"all acks, 1 offline (1 s timeout per phase)",25,1,all,0.327639,155762,false
+"all acks, 1 offline (1 s timeout per phase)",100,1,all,0.327073,155975,false
+"all acks, all online",3,0,all,23.3027,2528.79,false
+"all acks, all online",5,0,all,22.0431,2640.94,false
+"all acks, all online",9,0,all,20.924,2783.79,false
+"all acks, all online",25,0,all,18.7778,3017.87,false
+"all acks, all online",100,0,all,17.2462,3066.66,false
+quorum lost,3,2,quorum,0,0,true
+quorum lost,5,3,quorum,0,0,true
+quorum lost,9,5,quorum,0,0,true
+quorum lost,25,13,quorum,0,0,true
+quorum lost,100,50,quorum,0,0,true

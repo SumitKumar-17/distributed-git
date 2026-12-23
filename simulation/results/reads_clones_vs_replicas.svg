@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 528" width="860" height="528" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: clone capacity versus replicas</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: clone capacity versus replicas</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">1k</text>
+<line x1="74.0" y1="358.1" x2="710.0" y2="358.1" stroke="#e4e4e4"/>
+<text x="66.0" y="362.1" font-size="12" text-anchor="end" fill="#6b6b6b">2k</text>
+<line x1="74.0" y1="326.4" x2="710.0" y2="326.4" stroke="#e4e4e4"/>
+<text x="66.0" y="330.4" font-size="12" text-anchor="end" fill="#6b6b6b">5k</text>
+<line x1="74.0" y1="302.5" x2="710.0" y2="302.5" stroke="#e4e4e4"/>
+<text x="66.0" y="306.5" font-size="12" text-anchor="end" fill="#6b6b6b">10k</text>
+<line x1="74.0" y1="278.6" x2="710.0" y2="278.6" stroke="#e4e4e4"/>
+<text x="66.0" y="282.6" font-size="12" text-anchor="end" fill="#6b6b6b">20k</text>
+<line x1="74.0" y1="246.9" x2="710.0" y2="246.9" stroke="#e4e4e4"/>
+<text x="66.0" y="250.9" font-size="12" text-anchor="end" fill="#6b6b6b">50k</text>
+<line x1="74.0" y1="223.0" x2="710.0" y2="223.0" stroke="#e4e4e4"/>
+<text x="66.0" y="227.0" font-size="12" text-anchor="end" fill="#6b6b6b">100k</text>
+<line x1="74.0" y1="199.1" x2="710.0" y2="199.1" stroke="#e4e4e4"/>
+<text x="66.0" y="203.1" font-size="12" text-anchor="end" fill="#6b6b6b">200k</text>
+<line x1="74.0" y1="167.4" x2="710.0" y2="167.4" stroke="#e4e4e4"/>
+<text x="66.0" y="171.4" font-size="12" text-anchor="end" fill="#6b6b6b">500k</text>
+<line x1="74.0" y1="143.5" x2="710.0" y2="143.5" stroke="#e4e4e4"/>
+<text x="66.0" y="147.5" font-size="12" text-anchor="end" fill="#6b6b6b">1M</text>
+<line x1="74.0" y1="119.6" x2="710.0" y2="119.6" stroke="#e4e4e4"/>
+<text x="66.0" y="123.6" font-size="12" text-anchor="end" fill="#6b6b6b">2M</text>
+<line x1="74.0" y1="87.9" x2="710.0" y2="87.9" stroke="#e4e4e4"/>
+<text x="66.0" y="91.9" font-size="12" text-anchor="end" fill="#6b6b6b">5M</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">10M</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1</text>
+<line x1="175.1" y1="382.0" x2="175.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="175.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">3</text>
+<line x1="286.0" y1="382.0" x2="286.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="286.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">10</text>
+<line x1="387.1" y1="382.0" x2="387.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="387.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">30</text>
+<line x1="498.0" y1="382.0" x2="498.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="498.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">100</text>
+<line x1="599.1" y1="382.0" x2="599.1" y2="64.0" stroke="#e4e4e4"/>
+<text x="599.1" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">300</text>
+<line x1="710.0" y1="382.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="710.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1k</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">replicas R</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">clones per minute</text>
+<polyline points="74.0,332.0 137.8,314.8 175.1,300.4 222.2,281.6 265.5,264.7 286.0,256.7 370.4,225.9 434.2,201.7 471.5,187.7 498.0,177.9 582.4,146.1 646.2,122.3 710.0,98.2" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="332.0" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="137.8" cy="314.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="175.1" cy="300.4" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="222.2" cy="281.6" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="265.5" cy="264.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="286.0" cy="256.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="370.4" cy="225.9" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="434.2" cy="201.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="471.5" cy="187.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="498.0" cy="177.9" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="582.4" cy="146.1" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="646.2" cy="122.3" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="710.0" cy="98.2" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="74.0,331.9 137.8,314.7 175.1,299.9 222.2,281.1 265.5,264.1 286.0,256.6 370.4,225.8 434.2,201.8 471.5,187.7 498.0,178.0 582.4,146.0 646.2,122.1 710.0,98.1" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="331.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="137.8" cy="314.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="175.1" cy="299.9" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="222.2" cy="281.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="265.5" cy="264.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="286.0" cy="256.6" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="370.4" cy="225.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="434.2" cy="201.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="471.5" cy="187.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="498.0" cy="178.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="582.4" cy="146.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="646.2" cy="122.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="710.0" cy="98.1" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="74.0,339.0 137.8,318.9 175.1,302.8 222.2,284.1 265.5,267.5 286.0,259.7 370.4,228.3 434.2,204.9 471.5,190.7 498.0,180.5 582.4,148.9 646.2,124.8 710.0,101.0" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="339.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="137.8" cy="318.9" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="175.1" cy="302.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="222.2" cy="284.1" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="265.5" cy="267.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="286.0" cy="259.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="370.4" cy="228.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="434.2" cy="204.9" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="471.5" cy="190.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="498.0" cy="180.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="582.4" cy="148.9" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="646.2" cy="124.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="710.0" cy="101.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<polyline points="74.0,332.0 137.8,314.2 175.1,300.6 222.2,282.2 265.5,264.6 286.0,256.6 370.4,225.7 434.2,201.8 471.5,187.6 498.0,181.8 582.4,181.8 646.2,181.8 710.0,181.8" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="74.0" cy="332.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="137.8" cy="314.2" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="175.1" cy="300.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="222.2" cy="282.2" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="265.5" cy="264.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="286.0" cy="256.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="370.4" cy="225.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="434.2" cy="201.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="471.5" cy="187.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="498.0" cy="181.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="582.4" cy="181.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="646.2" cy="181.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="710.0" cy="181.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<polyline points="74.0,332.0 137.8,308.1 175.1,294.1 222.2,276.5 265.5,260.2 286.0,252.5 370.4,220.9 434.2,197.0 471.5,183.0 498.0,173.0 582.4,141.4 646.2,117.5 710.0,93.5" fill="none" stroke="#444444" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<text x="719.0" y="97.5" font-size="12.5" font-weight="600" fill="#444444">ideal linear</text>
+<text x="719.0" y="111.5" font-size="12.5" font-weight="600" fill="#D55E00">express, read only</text>
+<text x="719.0" y="125.5" font-size="12.5" font-weight="600" fill="#0072B2">standard, read only</text>
+<text x="719.0" y="139.5" font-size="12.5" font-weight="600" fill="#009E73">standard, 100 index updates/s</text>
+<text x="719.0" y="185.8" font-size="12.5" font-weight="600" fill="#CC79A7">standard, index key capped at 5.5k GET/s</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: closed-loop clone clients; each clone does a freshness check (conditional GET of the index, 0.2 ms replica CPU), a catch-up if</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">the index moved, then 61 ms median (lognormal) of replica CPU on 4 cores. Replicas are independent, so linearity is built in; only the</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">apply cost of the write stream (3 ms per entry per replica) and the assumed per-key limit bend it. Seed 1. Simulated data: not a</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">measurement of any real system.</text>
+</svg>

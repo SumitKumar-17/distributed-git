@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 564" width="860" height="564" font-family="Helvetica, Arial, sans-serif">
+<title>SIMULATION: primary-only versus any-node writers</title><rect width="100%" height="100%" fill="#ffffff"/>
+<text x="74" y="26" font-size="17" font-weight="700" fill="#1b1b1b">SIMULATION: primary-only versus any-node writers</text>
+<text x="74" y="44" font-size="12" fill="#b00020" font-weight="700" letter-spacing="0.5">SIMULATION OUTPUT</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#e4e4e4"/>
+<text x="66.0" y="386.0" font-size="12" text-anchor="end" fill="#6b6b6b">0</text>
+<line x1="74.0" y1="302.5" x2="710.0" y2="302.5" stroke="#e4e4e4"/>
+<text x="66.0" y="306.5" font-size="12" text-anchor="end" fill="#6b6b6b">100</text>
+<line x1="74.0" y1="223.0" x2="710.0" y2="223.0" stroke="#e4e4e4"/>
+<text x="66.0" y="227.0" font-size="12" text-anchor="end" fill="#6b6b6b">200</text>
+<line x1="74.0" y1="143.5" x2="710.0" y2="143.5" stroke="#e4e4e4"/>
+<text x="66.0" y="147.5" font-size="12" text-anchor="end" fill="#6b6b6b">300</text>
+<line x1="74.0" y1="64.0" x2="710.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="66.0" y="68.0" font-size="12" text-anchor="end" fill="#6b6b6b">400</text>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#e4e4e4"/>
+<text x="74.0" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">1</text>
+<line x1="169.7" y1="382.0" x2="169.7" y2="64.0" stroke="#e4e4e4"/>
+<text x="169.7" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">2</text>
+<line x1="265.5" y1="382.0" x2="265.5" y2="64.0" stroke="#e4e4e4"/>
+<text x="265.5" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">4</text>
+<line x1="361.2" y1="382.0" x2="361.2" y2="64.0" stroke="#e4e4e4"/>
+<text x="361.2" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">8</text>
+<line x1="456.9" y1="382.0" x2="456.9" y2="64.0" stroke="#e4e4e4"/>
+<text x="456.9" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">16</text>
+<line x1="552.6" y1="382.0" x2="552.6" y2="64.0" stroke="#e4e4e4"/>
+<text x="552.6" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">32</text>
+<line x1="648.4" y1="382.0" x2="648.4" y2="64.0" stroke="#e4e4e4"/>
+<text x="648.4" y="400.0" font-size="12" text-anchor="middle" fill="#6b6b6b">64</text>
+<line x1="74.0" y1="382.0" x2="710.0" y2="382.0" stroke="#333" stroke-width="1.2"/>
+<line x1="74.0" y1="382.0" x2="74.0" y2="64.0" stroke="#333" stroke-width="1.2"/>
+<text x="392.0" y="424" font-size="13" text-anchor="middle" fill="#1b1b1b">gateway nodes receiving pushes</text>
+<text transform="translate(18 223.0) rotate(-90)" font-size="13" text-anchor="middle" fill="#1b1b1b">pushes per second</text>
+<polyline points="74.0,368.8 169.7,368.6 225.7,368.8 265.5,368.8 321.5,368.8 361.2,368.7 417.2,368.7 456.9,368.7 512.9,368.8 552.6,368.7 608.6,368.8 648.4,368.7" fill="none" stroke="#0072B2" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="368.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="169.7" cy="368.6" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="225.7" cy="368.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="265.5" cy="368.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="321.5" cy="368.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="361.2" cy="368.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="417.2" cy="368.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="456.9" cy="368.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="512.9" cy="368.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="552.6" cy="368.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="608.6" cy="368.8" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<circle cx="648.4" cy="368.7" r="3" fill="#fff" stroke="#0072B2" stroke-width="1.6"/>
+<polyline points="74.0,147.8 169.7,139.6 225.7,144.0 265.5,146.0 321.5,148.4 361.2,151.0 417.2,154.0 456.9,152.7 512.9,152.7 552.6,152.7 608.6,152.7 648.4,154.6" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="74.0" cy="147.8" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="169.7" cy="139.6" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="225.7" cy="144.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="265.5" cy="146.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="321.5" cy="148.4" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="361.2" cy="151.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="417.2" cy="154.0" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="456.9" cy="152.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="512.9" cy="152.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="552.6" cy="152.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="608.6" cy="152.7" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<circle cx="648.4" cy="154.6" r="3" fill="#fff" stroke="#D55E00" stroke-width="1.6"/>
+<polyline points="74.0,368.8 169.7,366.2 225.7,364.3 265.5,362.4 321.5,359.8 361.2,357.7 417.2,354.6 456.9,352.7 512.9,350.0 552.6,348.5 608.6,346.7 648.4,344.5" fill="none" stroke="#009E73" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="74.0" cy="368.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="169.7" cy="366.2" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="225.7" cy="364.3" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="265.5" cy="362.4" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="321.5" cy="359.8" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="361.2" cy="357.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="417.2" cy="354.6" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="456.9" cy="352.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="512.9" cy="350.0" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="552.6" cy="348.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="608.6" cy="346.7" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<circle cx="648.4" cy="344.5" r="3" fill="#fff" stroke="#009E73" stroke-width="1.6"/>
+<polyline points="74.0,147.8 169.7,158.5 225.7,203.8 265.5,229.1 321.5,262.6 361.2,283.8 417.2,311.1 456.9,325.2 512.9,340.0 552.6,348.5 608.6,346.7 648.4,344.5" fill="none" stroke="#CC79A7" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="74.0" cy="147.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="169.7" cy="158.5" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="225.7" cy="203.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="265.5" cy="229.1" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="321.5" cy="262.6" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="361.2" cy="283.8" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="417.2" cy="311.1" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="456.9" cy="325.2" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="512.9" cy="340.0" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="552.6" cy="348.5" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="608.6" cy="346.7" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<circle cx="648.4" cy="344.5" r="3" fill="#fff" stroke="#CC79A7" stroke-width="1.6"/>
+<text x="657.4" y="158.6" font-size="12.5" font-weight="600" fill="#D55E00">primary-only, batch 16</text>
+<text x="657.4" y="348.5" font-size="12.5" font-weight="600" fill="#009E73">any-node, batch 1</text>
+<text x="657.4" y="362.5" font-size="12.5" font-weight="600" fill="#CC79A7">any-node, batch 16</text>
+<text x="657.4" y="376.5" font-size="12.5" font-weight="600" fill="#0072B2">primary-only, batch 1</text>
+<text x="74" y="458" font-size="11.5" fill="#6b6b6b">Model: WAL on object store, pack and entry PUT in parallel, then GET index, conditional PUT, CAS retry with jittered exponential</text>
+<text x="74" y="476" font-size="11.5" fill="#6b6b6b">backoff (2 to 100 ms). Assumed store classes (free parameters): standard PUT median 25 ms, express 6 ms. Local receive cost median 8 ms</text>
+<text x="74" y="494" font-size="11.5" fill="#6b6b6b">on 16 cores, pack median 0 KiB, index CPU 0.3 ms + 6 us per pointer, compaction on, seed 1. 64 closed-loop pushers in total, attached</text>
+<text x="74" y="512" font-size="11.5" fill="#6b6b6b">round robin to the nodes. Primary-only: every push is processed and published by node 0 (non-primary gateways add a 0.3 ms hop each</text>
+<text x="74" y="530" font-size="11.5" fill="#6b6b6b">way). Any-node: each node processes and publishes its own pushes and races the others on the CAS. Simulated data: not a measurement of</text>
+<text x="74" y="548" font-size="11.5" fill="#6b6b6b">any real system.</text>
+</svg>

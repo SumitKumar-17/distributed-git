@@ -1,0 +1,61 @@
+series,writer_nodes,cas_conflicts_per_push,attempts_per_push,pushes_per_s,push_p50_ms,push_p99_ms,gave_up
+"standard, saturating (1 pusher per node)",1,0.0613333,1.06133,10.6246,88.6087,190.802,0
+"standard, saturating (1 pusher per node)",2,0.559,1.559,16.1723,104.246,349.709,0
+"standard, saturating (1 pusher per node)",3,1.04133,2.04133,19.66,118.041,589.969,0
+"standard, saturating (1 pusher per node)",4,1.42267,2.42267,22.5354,130.446,802.584,0
+"standard, saturating (1 pusher per node)",6,2.057,3.058,26.7533,152.377,1197.58,0
+"standard, saturating (1 pusher per node)",8,2.586,3.58667,29.9306,170.554,1538.88,0
+"standard, saturating (1 pusher per node)",12,3.55333,4.55333,33.9599,203.547,1945.36,0
+"standard, saturating (1 pusher per node)",16,4.42967,5.42933,36.2061,237.235,2586.55,0
+"standard, saturating (1 pusher per node)",24,5.99433,6.995,39.6432,303.107,3356.37,0
+"standard, saturating (1 pusher per node)",32,7.35891,8.35791,42.1494,363.957,4292.37,2
+"standard, saturating (1 pusher per node)",48,10.0925,11.0915,44.8468,594.542,5623.65,7
+"standard, saturating (1 pusher per node)",64,12.6103,13.6117,47.2104,777.196,7245.03,23
+"express, saturating",1,0.082,1.082,33.2316,28.8419,51.0432,0
+"express, saturating",2,0.530333,1.53033,50.3198,33.4719,90.8708,0
+"express, saturating",3,0.890667,1.89033,62.0306,34.5876,225.84,0
+"express, saturating",4,1.193,2.193,70.695,38.3805,338.212,0
+"express, saturating",6,1.61233,2.61233,85.7951,42.1466,564.167,0
+"express, saturating",8,1.966,2.96667,93.4747,45.1377,770.526,0
+"express, saturating",12,2.6,3.6,104.879,51.7368,1001.87,0
+"express, saturating",16,3.15033,4.15033,111.427,58.4872,1150.06,0
+"express, saturating",24,4.00633,5.00667,123.473,68.0595,1542.17,0
+"express, saturating",32,4.80567,5.80567,128.434,76.9157,1818.49,0
+"express, saturating",48,6.51651,7.51484,126.871,104.07,2524.62,1
+"express, saturating",64,8.03034,9.03068,129.611,146.307,3290.06,1
+"standard, 10 pushes/s offered",1,0.0853333,1.086,9.45021,107.961,365.164,0
+"standard, 10 pushes/s offered",2,0.274,1.27467,9.45724,102.884,371.888,0
+"standard, 10 pushes/s offered",3,0.283333,1.28333,9.47162,99.6809,308.243,0
+"standard, 10 pushes/s offered",4,0.325333,1.32533,9.49725,98.2021,320.72,0
+"standard, 10 pushes/s offered",6,0.369333,1.36867,9.50261,98.0986,330.549,0
+"standard, 10 pushes/s offered",8,0.413333,1.41267,9.51282,97.4196,329.437,0
+"standard, 10 pushes/s offered",12,0.483333,1.48267,9.51763,99.6023,372.62,0
+"standard, 10 pushes/s offered",16,0.424,1.42467,9.5057,97.0041,318.181,0
+"standard, 10 pushes/s offered",24,0.458,1.45733,9.486,95.6541,381.994,0
+"standard, 10 pushes/s offered",32,0.461333,1.46133,9.49675,97.5946,342.915,0
+"standard, 10 pushes/s offered",48,0.448,1.44733,9.51546,96.0222,357.238,0
+"standard, 10 pushes/s offered",64,0.444,1.44333,9.49375,96.6257,332.218,0
+"express, 50 pushes/s offered",1,0.116667,1.11733,47.2535,38.5901,120.126,0
+"express, 50 pushes/s offered",2,0.419333,1.41933,47.2404,38.7086,176.185,0
+"express, 50 pushes/s offered",3,0.492667,1.49333,47.3422,35.1963,138.256,0
+"express, 50 pushes/s offered",4,0.508,1.50733,47.4356,33.8721,149.778,0
+"express, 50 pushes/s offered",6,0.566667,1.56667,47.5249,32.7387,142.328,0
+"express, 50 pushes/s offered",8,0.629333,1.62867,47.569,33.2567,161.02,0
+"express, 50 pushes/s offered",12,0.686667,1.68533,47.5669,32.9732,194.527,0
+"express, 50 pushes/s offered",16,0.67,1.67,47.5321,32.4012,138.096,0
+"express, 50 pushes/s offered",24,0.692,1.69133,47.4048,32.163,175.586,0
+"express, 50 pushes/s offered",32,0.75,1.75,47.4444,32.6325,175.909,0
+"express, 50 pushes/s offered",48,0.693333,1.69333,47.5808,31.464,154.748,0
+"express, 50 pushes/s offered",64,0.72,1.71933,47.4011,32.3682,133.851,0
+"primary-only, standard",1,0.0546667,1.05467,10.6897,88.3294,183.462,0
+"primary-only, standard",2,0.163333,1.16333,16.355,111.611,247.688,0
+"primary-only, standard",3,0.185333,1.18533,17.0864,169.32,323.4,0
+"primary-only, standard",4,0.192667,1.19267,16.9562,230.002,391.117,0
+"primary-only, standard",6,0.195333,1.19533,16.7767,348.739,553.49,0
+"primary-only, standard",8,0.192667,1.19267,16.8849,467.915,689.613,0
+"primary-only, standard",12,0.186667,1.18667,17.086,692.749,915.339,0
+"primary-only, standard",16,0.184,1.184,16.9811,945.604,1228.59,0
+"primary-only, standard",24,0.188667,1.18867,17.0382,1399.36,1907.22,0
+"primary-only, standard",32,0.19,1.19,17.0264,1867.84,2282.12,0
+"primary-only, standard",48,0.186667,1.18667,17.0132,2822.24,3244.71,0
+"primary-only, standard",64,0.184,1.184,17.1909,3724.86,4084.8,0

@@ -1,0 +1,5 @@
+variant,clones_per_min,clone_p50_ms,delta_capacity_pct,delta_latency_ms
+no freshness check (stale reads),38077.3,125.544,0,0
+"standard 304 check, 0.2 ms CPU",37633.1,126.036,-1.16654,0.491491
+"express 304 check, 0.2 ms CPU",37817.3,124.117,-0.68267,-1.42735
+"standard 304 check, 2 ms CPU (heavy TLS/HTTP)",36290.8,128.928,-4.69184,3.38412

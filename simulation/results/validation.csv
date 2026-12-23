@@ -1,0 +1,9 @@
+group,case,metric,kind,measured,predicted,error_pct,note
+wal_persistence,"4 KiB payload, 5 ms injected per store op",push persistence p50 (ms),prediction,27.54,26.868,-2.44009,"local cost fitted without injected latency; model adds 2 sequential PUTs, 1 GET, 1 conditional PUT (the implementation stages sequentially)"
+wal_persistence,"256 KiB payload, 5 ms injected per store op",push persistence p50 (ms),prediction,32.55,29.48,-9.43164,"local cost fitted without injected latency; model adds 2 sequential PUTs, 1 GET, 1 conditional PUT (the implementation stages sequentially)"
+wal_persistence,"1024 KiB payload, 5 ms injected per store op",push persistence p50 (ms),prediction,46.14,36.91,-20.0043,"local cost fitted without injected latency; model adds 2 sequential PUTs, 1 GET, 1 conditional PUT (the implementation stages sequentially)"
+sync_replica,"R=3, no injected latency",push p50 (ms),prediction,71.2,63.2,-11.236,"service time = measured baseline push p50 on every replica, fixed (no variance); measured many-small-commits workload, single client"
+sync_replica,"R=3, 5 ms one-way to remote replicas",push p50 (ms),prediction,79.7,78.2,-1.88206,"service time = measured baseline push p50 on every replica, fixed (no variance); measured many-small-commits workload, single client"
+replication_lag,"gossip, no loss",lag p50 (ms),calibration,8.38,8.38,0,apply cost fitted so that this matches
+replication_lag,"anti-entropy only, 100 ms interval",lag p50 (ms),prediction,58.76,58.0681,-1.17746,
+replication_lag,"anti-entropy only, 100 ms interval",lag max (ms),prediction,104.3,108.074,3.61849,"the measured maximum comes from a handful of samples, the simulated one from 40000"
