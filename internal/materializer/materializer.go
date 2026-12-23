@@ -146,8 +146,10 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 	}
 	for _, p := range todo {
 		if err := r.applyEntry(ctx, lr, repo, p); err != nil {
+			// The index we hold may be outdated (entries compacted and
+			// collected since we read it), so rebuild from a fresh read.
 			r.Log.Warn("apply failed, rebuilding", "repo", repo, "seq", p.Seq, "err", err)
-			return r.rebuild(ctx, repo, idx, ver, start)
+			return r.rebuildFresh(ctx, repo, start)
 		}
 		st.AppliedSeq = p.Seq
 		res.Applied++
@@ -158,7 +160,7 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 	}
 	if err := r.verify(ctx, lr, idx); err != nil {
 		r.Log.Warn("verification failed, rebuilding", "repo", repo, "err", err)
-		return r.rebuild(ctx, repo, idx, ver, start)
+		return r.rebuildFresh(ctx, repo, start)
 	}
 	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver}); err != nil {
 		return nil, res, err
@@ -170,12 +172,25 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 // Rebuild deletes the local repository and reconstructs it from object
 // storage alone.
 func (r *Replica) Rebuild(ctx context.Context, repo string) (*git.Repo, SyncResult, error) {
-	start := time.Now()
-	idx, ver, err := index.Load(ctx, r.Store, repo)
-	if err != nil {
-		return nil, SyncResult{}, err
+	return r.rebuildFresh(ctx, repo, time.Now())
+}
+
+// rebuildFresh reads the index again and rebuilds, retrying a few times when
+// a concurrent compaction removes objects out from under the replay.
+func (r *Replica) rebuildFresh(ctx context.Context, repo string, start time.Time) (*git.Repo, SyncResult, error) {
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		idx, ver, err := index.Load(ctx, r.Store, repo)
+		if err != nil {
+			return nil, SyncResult{}, err
+		}
+		lr, res, err := r.rebuild(ctx, repo, idx, ver, start)
+		if err == nil || !errors.Is(err, storage.ErrNotFound) {
+			return lr, res, err
+		}
+		lastErr = err
 	}
-	return r.rebuild(ctx, repo, idx, ver, start)
+	return nil, SyncResult{}, lastErr
 }
 
 func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ver storage.Version, start time.Time) (*git.Repo, SyncResult, error) {

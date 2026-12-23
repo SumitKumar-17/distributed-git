@@ -166,3 +166,28 @@ func (r *Repo) Packs() ([]string, error) {
 }
 
 var ErrNotARepo = errors.New("git: not a repository")
+
+// PackReachable builds one self-contained pack of everything reachable from
+// tips. It is deterministic about content (exactly the reachable set), which
+// is what a snapshot needs, independent of the local pack layout.
+func (r *Repo) PackReachable(ctx context.Context, tips []string) ([]byte, error) {
+	if len(tips) == 0 {
+		return nil, nil
+	}
+	c := r.cmd(ctx, "pack-objects", "--revs", "--stdout", "-q")
+	c.Stdin = strings.NewReader(strings.Join(tips, "\n") + "\n")
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
+	if err := c.Run(); err != nil {
+		return nil, &Error{Args: []string{"pack-objects"}, Stderr: errb.String(), Err: err}
+	}
+	return out.Bytes(), nil
+}
+
+// RepackLocal consolidates local packs. Unreachable objects are kept loose
+// (-A) because a concurrent push may have ingested objects whose refs are not
+// updated yet.
+func (r *Repo) RepackLocal(ctx context.Context) error {
+	_, err := r.run(ctx, nil, "repack", "-A", "-d", "-q")
+	return err
+}

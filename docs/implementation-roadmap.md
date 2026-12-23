@@ -9,8 +9,8 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M4 `materializer`: rebuild a repo from snapshot + WAL, integrity check
 - [~] M5 Smart HTTP on storage node works with stock git (clone, fetch, push). Routing gateway proxy pending
 - [x] M6 `replication`: replica state, catch-up, UDP gossip, freshness
-- [ ] M7 `compaction`: snapshots, GC, crash safety
-- [ ] M8 `scheduler` + coordinator: rendezvous, health, failover, rebalance
+- [x] M7 `compaction`: snapshots, GC, crash safety
+- [x] M8 `scheduler` + coordinator: rendezvous, health, failover, rebalance
 - [ ] M9 Fault-injection suite (12 scenarios)
 - [ ] M10 S3 backend + MinIO compose
 - [ ] M11 Benchmarks: baseline, sync-replica, WAL architecture
