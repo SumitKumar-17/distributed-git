@@ -87,6 +87,10 @@ Let a repository's durable state be the object `index.json` with version token `
 
 I2 and I3 together give the safety property of the next post. I1 and I4 give the recovery story of post 3. Proof sketches are in those posts, where the relevant code is.
 
+![Object store key layout](../diagrams/key-layout.svg)
+
+*Figure 2. Only `index.json` is ever overwritten; every other key is write-once.*
+
 The store contract that I3 depends on is deliberately tiny (`internal/storage/store.go`):
 
 ```go
