@@ -8,7 +8,7 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M3 `git` + `refs`: git wrapper, CAS-validated ref transactions, concurrent push tests
 - [x] M4 `materializer`: rebuild a repo from snapshot + WAL, integrity check
 - [~] M5 Smart HTTP on storage node works with stock git (clone, fetch, push). Routing gateway proxy pending
-- [ ] M6 `replication`: replica state, catch-up, UDP gossip, freshness
+- [x] M6 `replication`: replica state, catch-up, UDP gossip, freshness
 - [ ] M7 `compaction`: snapshots, GC, crash safety
 - [ ] M8 `scheduler` + coordinator: rendezvous, health, failover, rebalance
 - [ ] M9 Fault-injection suite (12 scenarios)

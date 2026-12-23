@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"context"
+	"github.com/SumitKumar-17/distributed-git/internal/replication"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SumitKumar-17/distributed-git/internal/node"
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
@@ -79,4 +82,37 @@ func Commit(t *testing.T, dir, file, content string) string {
 	MustGit(t, dir, "add", ".")
 	MustGit(t, dir, "commit", "-qm", "add "+file)
 	return MustGit(t, dir, "rev-parse", "HEAD")
+}
+
+// EnableGossip starts a UDP gossiper per node, fully meshed.
+func (c *Cluster) EnableGossip(ctx context.Context) map[string]*replication.Gossiper {
+	gs := map[string]*replication.Gossiper{}
+	peers := map[string]string{}
+	for name, n := range c.Nodes {
+		nn := n
+		g, err := replication.NewGossiper(name, "127.0.0.1:0", nn.HandleHint)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		go g.Run(ctx)
+		nn.AttachGossip(ctx, g)
+		gs[name] = g
+		peers[name] = g.Addr()
+	}
+	for _, g := range gs {
+		g.SetPeers(peers)
+	}
+	return gs
+}
+
+// WaitSeq waits until the node's local replica applied at least seq.
+func (c *Cluster) WaitSeq(name, repo string, seq uint64, d time.Duration) bool {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if c.Nodes[name].Replica.LoadState(repo).AppliedSeq >= seq {
+			return true
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return false
 }
