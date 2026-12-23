@@ -148,11 +148,7 @@ func (c *Coordinator) overview(w http.ResponseWriter, r *http.Request) {
 				reps = append(reps, replica{n.Name, a, lag})
 			}
 		}
-		snap := uint64(0)
-		if idx.Snapshot != nil {
-			snap = idx.Snapshot.Seq
-		}
-		repos = append(repos, map[string]any{"repo": repo, "last_seq": idx.LastSeq, "snapshot_seq": snap,
+		repos = append(repos, map[string]any{"repo": repo, "last_seq": idx.LastSeq, "frontier_seq": idx.Frontier,
 			"entries": len(idx.Entries), "refs": len(idx.Refs), "replicas": reps, "updated_at": idx.UpdatedAt})
 	}
 	sort.Slice(repos, func(i, j int) bool { return repos[i]["repo"].(string) < repos[j]["repo"].(string) })

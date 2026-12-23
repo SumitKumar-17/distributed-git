@@ -36,7 +36,7 @@ UDP datagram: `{repo, seq, etag, node}` with a magic and version byte. Receivers
 
 A replica serves a read only after a conditional GET against the index. 304 means serve. 200 means catch up first. If the object store is unreachable, reads fail closed by default, with an opt-in stale read mode that is reported in metrics and response headers.
 
-## D9. Compaction
+## D9. Compaction (superseded by D15; kept for the record)
 
 Primary only, triggered by WAL length or bytes. Steps: materialize at sequence N, produce a snapshot pack (`git repack -a -d` into one pack plus refs file), upload under a content hash key, then CAS the index to set `snapshot=N` and drop entries <= N from the pointer list. Raced pushes simply force a CAS retry that rebases onto the new index. Old WAL objects are deleted after a retention window, never before the index no longer references them.
 
@@ -60,6 +60,6 @@ A fault-injecting `Store` wrapper can fail, delay or crash at named points (befo
 
 The article's push flow prepares a reference transaction on the local repo (locks the ref and verifies the old value), then conditionally updates the index, then commits (or aborts) the transaction. Git supports this directly with `git update-ref --stdin` (`start`, `prepare`, `commit`, `abort`). Our first implementation validates old values against `index.refs` and applies locally after publication, which is equivalent for correctness (the CAS is the linearization point) but does not serialize same-node pushes through git's ref locks. We will add prepare/commit/abort around the CAS so the local repo participates in the transaction as described, and test crash points between prepare and commit.
 
-## D15. Geometric compaction recorded in the log (planned, replaces D9 full snapshots)
+## D15. Geometric compaction recorded in the log (implemented, replaces D9 full snapshots)
 
 A full snapshot costs O(repository size) every time. The article's compaction figure shows geometrically sized packs with a moving frontier and compacted packs occupying log positions. We will keep the index as a list of pointers where a pointer covers a range of sequence numbers `[from, to]` with a pack and the ref values after `to`. Merge rule: while the last two pointers satisfy `size(prev) < 2 * size(next)`, merge them into one pointer whose pack holds the objects introduced in that range. Replicas apply pointers with `to > applied` in order, which is idempotent because packs only add objects; a pointer starting beyond `applied + 1` is a gap and forces a rebuild. Restore replays O(log n) packs. Deletion rules from D9 (retention window, only unreferenced objects) are unchanged.

@@ -30,7 +30,7 @@ Frozen interface so docker, benchmarks and the dashboard can be built in paralle
 ## Coordinator API
 
 - `GET /api/nodes` -> `[{"name","http_addr","gossip","last_seen","healthy"}]`
-- `GET /api/overview` -> `{"nodes":[...node status each, plus "reachable":bool],"repos":[{"repo","last_seq","snapshot_seq","entries","refs","replicas":[{"node","applied_seq","lag_seq"}]}],"store":{"objects","bytes"}}`
+- `GET /api/overview` -> `{"nodes":[...node status each, plus "reachable":bool],"repos":[{"repo","last_seq","frontier_seq","entries","refs","replicas":[{"node","applied_seq","lag_seq"}]}],"store":{"objects","bytes"}}`
 - `GET /api/placement?repo=org/repo&n=3` -> ranked healthy nodes.
 - `POST /api/fault/{node}/{action}` proxies to that node's admin fault API (same actions and query string).
 

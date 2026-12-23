@@ -6,7 +6,6 @@
 repos/<repo>/index.json                 CAS-published index (the only mutable key)
 repos/<repo>/wal/<id>.wal               immutable WAL entry (JSON header + pack reference)
 repos/<repo>/packs/<sha256>.pack        immutable packfile data
-repos/<repo>/snapshots/<seq:020d>-<sha256>.snap   compacted snapshot (pack + refs)
 nodes/<node>.json                       optional node registration (advisory)
 ```
 
@@ -21,9 +20,11 @@ Every key except `index.json` is write-once. Keys derive from content or from a 
   "id": "push-uuid-or-idempotency-key",
   "created_at": "RFC3339",
   "node": "node-a",
-  "kind": "push | compaction-marker",
+  "kind": "push | compaction",
   "pack": {"key": "repos/.../packs/<sha>.pack", "sha256": "...", "size": 1234},
   "ref_updates": [{"ref": "refs/heads/main", "old": "<sha>|0000", "new": "<sha>|0000"}],
+  "range": {"from": 1, "to": 12},          // compaction entries only
+  "refs_after": {"refs/heads/main": "<sha>"},  // compaction entries only: absolute ref state at range.to
   "checksum": "sha256 of canonical header without this field"
 }
 ```
@@ -37,14 +38,28 @@ Ordering: entries carry no sequence number. The sequence is assigned by the inde
   "version": 1,
   "repo": "org/repo",
   "last_seq": 42,
-  "snapshot": {"seq": 30, "key": "repos/.../snapshots/...", "sha256": "..."},
-  "entries": [{"seq": 31, "id": "...", "key": "repos/.../wal/...", "sha256": "..."}],
+  "frontier": 30,
+  "entries": [
+    {"seq": 30, "from": 1, "id": "cmp-1-30-ab12cd34ef56", "key": "repos/.../wal/cmp-1-30-....wal", "size": 48213, "kind": "compaction"},
+    {"seq": 41, "from": 31, "id": "cmp-31-41-...", "key": "...", "size": 6100, "kind": "compaction"},
+    {"seq": 42, "id": "push-9f4d...", "key": "repos/.../wal/push-9f4d....wal", "size": 812}
+  ],
   "refs": {"refs/heads/main": "<sha>"},
   "recent_ids": ["last 256 published entry ids, for dedup after compaction"],
   "updated_at": "RFC3339",
   "updated_by": "node-a"
 }
 ```
+
+Each pointer covers `[from, seq]` (`from` omitted for a single push). Pointers tile `[1, last_seq]` without gaps. `frontier` is the highest `seq` covered by a compaction pointer. `size` is the pack size in bytes and drives the geometric merge policy.
+
+### Compaction (geometric, recorded in the log)
+
+Pointers are bucketed into tiers by pack size (`tier = bitlen(size / base) / 2`, so each tier is 4x larger). When the trailing run of adjacent pointers in the same tier reaches `MinMerge` (default 4), they are merged: a compaction WAL entry is written whose pack holds `reachable(refs at to) minus reachable(refs at from-1)` and whose `refs_after` is the absolute ref state at `to`. One CAS on the index replaces the merged pointers by one pointer, after checking they are still adjacent and unchanged. The merged pointer may itself fill a tier and trigger a cascade. A full restore replays O(log n) pointers.
+
+Replica catch-up applies every pointer with `seq > applied_seq`. A compaction pointer that straddles the replica's position is applied in full: its pack only adds objects and its ref state is absolute. If the first needed pointer starts beyond `applied_seq + 1`, the replica rebuilds from scratch.
+
+Garbage collection deletes entries and packs not referenced by the index only after a retention window (`Collect`).
 
 `refs` is the authoritative ref state at `last_seq`, stored in the index so CAS validation of `old` values needs no replay. Publication is `PutIf(index.json, new, etag)`.
 
@@ -61,7 +76,7 @@ Recovery: crash before 5 leaves unpublished garbage. Crash after 5 and before ac
 
 ## Replica state
 
-Local file `<repo>.state.json`: `{applied_seq, etag, snapshot_seq}`. Catch-up: conditional GET index with `etag`; on 200 apply entries with `seq > applied_seq` in order.
+Local file `<repo>.state.json`: `{applied_seq, etag}`. Catch-up: conditional GET index with `etag`; on 200 apply entries with `seq > applied_seq` in order.
 
 ## Gossip datagram (UDP, big endian)
 

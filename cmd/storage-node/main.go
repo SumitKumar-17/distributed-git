@@ -30,7 +30,7 @@ func main() {
 	coord := flag.String("coordinator", os.Getenv("DGIT_COORDINATOR"), "coordinator base URL")
 	antiEntropy := flag.Duration("anti-entropy", 2*time.Second, "periodic verification interval")
 	compactEvery := flag.Duration("compact-every", 10*time.Second, "compaction check interval")
-	compactMin := flag.Int("compact-min-entries", 50, "WAL entries that trigger compaction")
+	compactMin := flag.Int("compact-min-merge", 4, "adjacent same-tier WAL pointers that trigger a merge")
 	retention := flag.Duration("gc-retention", time.Hour, "keep unreferenced WAL objects at least this long")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -66,7 +66,7 @@ func main() {
 	}
 	var healthy atomic.Value // []string of healthy node names, refreshed by register
 	healthy.Store([]string{*name})
-	go n.RunCompaction(ctx, node.CompactionConfig{Every: *compactEvery, MinEntries: *compactMin, Retention: *retention,
+	go n.RunCompaction(ctx, node.CompactionConfig{Every: *compactEvery, MinMerge: *compactMin, Retention: *retention,
 		IsPrimary: func(repo string) bool {
 			r := scheduler.Rank(repo, healthy.Load().([]string))
 			return len(r) > 0 && r[0] == *name

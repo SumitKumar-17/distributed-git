@@ -133,16 +133,17 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 		r.Log.Warn("replica ahead of index, rebuilding", "repo", repo, "applied", st.AppliedSeq, "last_seq", idx.LastSeq)
 		return r.rebuild(ctx, repo, idx, ver, start)
 	}
-	need := st.AppliedSeq + 1
+	// Pointers that end beyond what we applied. A compaction pointer that
+	// straddles our position is applied in full: its pack only adds objects
+	// and its ref state is absolute, so re-applying covered entries is safe.
 	var todo []index.Pointer
 	for _, p := range idx.Entries {
-		if p.Seq >= need {
+		if p.Seq > st.AppliedSeq {
 			todo = append(todo, p)
 		}
 	}
-	if need <= idx.LastSeq && (len(todo) == 0 || todo[0].Seq != need) {
-		// The entries we need were compacted away: install the snapshot.
-		return r.rebuild(ctx, repo, idx, ver, start)
+	if st.AppliedSeq < idx.LastSeq && (len(todo) == 0 || todo[0].Start() > st.AppliedSeq+1) {
+		return r.rebuildFresh(ctx, repo, start) // gap: needed entries are gone
 	}
 	for _, p := range todo {
 		if err := r.applyEntry(ctx, lr, repo, p); err != nil {
@@ -204,18 +205,12 @@ func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ve
 		return nil, res, err
 	}
 	var applied uint64
-	if idx.Snapshot != nil {
-		if err := r.installSnapshot(ctx, lr, repo, idx.Snapshot); err != nil {
-			return nil, res, fmt.Errorf("materializer: snapshot: %w", err)
-		}
-		applied = idx.Snapshot.Seq
-	}
 	for _, p := range idx.Entries {
 		if p.Seq <= applied {
 			continue
 		}
-		if p.Seq != applied+1 {
-			return nil, res, fmt.Errorf("materializer: gap in WAL: have %d, next %d", applied, p.Seq)
+		if p.Start() > applied+1 {
+			return nil, res, fmt.Errorf("materializer: gap in WAL: have %d, next pointer starts at %d", applied, p.Start())
 		}
 		if err := r.applyEntry(ctx, lr, repo, p); err != nil {
 			return nil, res, fmt.Errorf("materializer: replay seq %d: %w", p.Seq, err)
@@ -232,31 +227,6 @@ func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ve
 	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
 	r.Log.Info("repository materialized", "repo", repo, "seq", idx.LastSeq, "entries", res.Applied, "ms", res.Duration.Milliseconds())
 	return lr, res, nil
-}
-
-func (r *Replica) installSnapshot(ctx context.Context, lr *git.Repo, repo string, ref *index.SnapshotRef) error {
-	b, _, err := r.Store.Get(ctx, ref.Key)
-	if err != nil {
-		return err
-	}
-	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != ref.SHA256 {
-		return errors.New("snapshot manifest checksum mismatch")
-	}
-	var s wal.Snapshot
-	if err := json.Unmarshal(b, &s); err != nil {
-		return err
-	}
-	if s.Pack != nil {
-		if err := r.ingestPack(ctx, lr, s.Pack); err != nil {
-			return err
-		}
-	}
-	for ref, sha := range s.Refs {
-		if err := lr.UpdateRef(ctx, ref, sha, ""); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (r *Replica) ingestPack(ctx context.Context, lr *git.Repo, p *wal.PackRef) error {
@@ -284,6 +254,9 @@ func (r *Replica) applyEntry(ctx context.Context, lr *git.Repo, repo string, p i
 			tips = append(tips, u.New)
 		}
 	}
+	for _, sha := range e.RefsAfter {
+		tips = append(tips, sha)
+	}
 	// Skip the download when the objects are already present and connected
 	// (for example on the node that accepted the push).
 	if e.Pack != nil && (len(tips) == 0 || lr.CheckConnected(ctx, tips) != nil) {
@@ -294,6 +267,24 @@ func (r *Replica) applyEntry(ctx context.Context, lr *git.Repo, repo string, p i
 	cur, err := lr.Refs(ctx)
 	if err != nil {
 		return err
+	}
+	if e.Kind == wal.KindCompaction {
+		// Absolute ref state: set every ref, delete the ones that vanished.
+		for ref, sha := range e.RefsAfter {
+			if cur[ref] != sha {
+				if err := lr.UpdateRef(ctx, ref, sha, cur[ref]); err != nil {
+					return fmt.Errorf("ref %s: %w", ref, err)
+				}
+			}
+		}
+		for ref, have := range cur {
+			if _, keep := e.RefsAfter[ref]; !keep {
+				if err := lr.UpdateRef(ctx, ref, wal.ZeroSHA, have); err != nil {
+					return fmt.Errorf("ref %s: %w", ref, err)
+				}
+			}
+		}
+		return nil
 	}
 	for _, u := range e.RefUpdates {
 		have := cur[u.Ref]

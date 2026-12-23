@@ -37,7 +37,18 @@ type PackRef struct {
 
 type Kind string
 
-const KindPush Kind = "push"
+const (
+	KindPush Kind = "push"
+	// KindCompaction replaces a contiguous range of earlier entries with one
+	// pack and the full ref state after the range.
+	KindCompaction Kind = "compaction"
+)
+
+// Range is the inclusive span of sequence numbers a compaction entry covers.
+type Range struct {
+	From uint64 `json:"from"`
+	To   uint64 `json:"to"`
+}
 
 type Entry struct {
 	Version    int         `json:"version"`
@@ -48,7 +59,10 @@ type Entry struct {
 	CreatedAt  time.Time   `json:"created_at"`
 	Pack       *PackRef    `json:"pack,omitempty"`
 	RefUpdates []RefUpdate `json:"ref_updates"`
-	Checksum   string      `json:"checksum"`
+	// Compaction entries only:
+	Range     *Range            `json:"range,omitempty"`
+	RefsAfter map[string]string `json:"refs_after,omitempty"`
+	Checksum  string            `json:"checksum"`
 }
 
 var ErrCorrupt = errors.New("wal: entry checksum mismatch")
@@ -91,6 +105,3 @@ func Decode(b []byte) (*Entry, error) {
 func PackKey(repo, sha string) string { return "repos/" + repo + "/packs/" + sha + ".pack" }
 func EntryKey(repo, id string) string { return "repos/" + repo + "/wal/" + id + ".wal" }
 func IndexKey(repo string) string     { return "repos/" + repo + "/index.json" }
-func SnapshotKey(repo string, seq uint64, sha string) string {
-	return fmt.Sprintf("repos/%s/snapshots/%020d-%s.snap", repo, seq, sha)
-}

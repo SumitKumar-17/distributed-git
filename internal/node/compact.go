@@ -9,9 +9,9 @@ import (
 
 // CompactionConfig controls the background compaction loop.
 type CompactionConfig struct {
-	Every      time.Duration
-	MinEntries int
-	Retention  time.Duration
+	Every     time.Duration
+	MinMerge  int
+	Retention time.Duration
 	// IsPrimary reports whether this node is the preferred compactor for repo
 	// (rendezvous rank 0 among healthy nodes). Correctness never depends on it:
 	// the index CAS makes concurrent compactors safe, merely wasteful.
@@ -20,7 +20,7 @@ type CompactionConfig struct {
 
 // RunCompaction compacts repositories this node is primary for.
 func (n *Node) RunCompaction(ctx context.Context, cfg CompactionConfig) {
-	c := &compaction.Compactor{Store: n.Cfg.Store, Replica: n.Replica, Node: n.Cfg.Name, Log: n.log, MinEntries: cfg.MinEntries, RepackLocal: true}
+	c := &compaction.Compactor{Store: n.Cfg.Store, Replica: n.Replica, Node: n.Cfg.Name, Log: n.log, MinMerge: cfg.MinMerge, RepackLocal: true}
 	t := time.NewTicker(cfg.Every)
 	defer t.Stop()
 	for {

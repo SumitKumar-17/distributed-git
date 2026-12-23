@@ -191,3 +191,26 @@ func (r *Repo) RepackLocal(ctx context.Context) error {
 	_, err := r.run(ctx, nil, "repack", "-A", "-d", "-q")
 	return err
 }
+
+// PackRange builds a pack of everything reachable from tips but not from
+// excl: the objects a replica holding the excl state needs to reach tips.
+func (r *Repo) PackRange(ctx context.Context, tips, excl []string) ([]byte, error) {
+	if len(tips) == 0 {
+		return nil, nil
+	}
+	var in strings.Builder
+	for _, t := range tips {
+		in.WriteString(t + "\n")
+	}
+	for _, x := range excl {
+		in.WriteString("^" + x + "\n")
+	}
+	c := r.cmd(ctx, "pack-objects", "--revs", "--stdout", "-q")
+	c.Stdin = strings.NewReader(in.String())
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
+	if err := c.Run(); err != nil {
+		return nil, &Error{Args: []string{"pack-objects"}, Stderr: errb.String(), Err: err}
+	}
+	return out.Bytes(), nil
+}

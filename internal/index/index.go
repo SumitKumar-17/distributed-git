@@ -20,24 +20,32 @@ const (
 	maxRecentID = 256
 )
 
-type SnapshotRef struct {
-	Seq    uint64 `json:"seq"`
-	Key    string `json:"key"`
-	SHA256 string `json:"sha256"`
-}
-
+// Pointer references one WAL entry. A plain push covers exactly Seq. A
+// compaction pointer covers [From, Seq] and replaces the pointers it merged.
 type Pointer struct {
 	Seq    uint64 `json:"seq"`
+	From   uint64 `json:"from,omitempty"`
 	ID     string `json:"id"`
 	Key    string `json:"key"`
+	Size   int64  `json:"size"`
+	Kind   string `json:"kind,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
 }
 
+// Start is the first sequence number the pointer covers.
+func (p Pointer) Start() uint64 {
+	if p.From > 0 {
+		return p.From
+	}
+	return p.Seq
+}
+
 type Index struct {
-	Version   int               `json:"version"`
-	Repo      string            `json:"repo"`
-	LastSeq   uint64            `json:"last_seq"`
-	Snapshot  *SnapshotRef      `json:"snapshot,omitempty"`
+	Version int    `json:"version"`
+	Repo    string `json:"repo"`
+	LastSeq uint64 `json:"last_seq"`
+	// Frontier is the highest sequence covered by a compaction pointer.
+	Frontier  uint64            `json:"frontier"`
 	Entries   []Pointer         `json:"entries"`
 	Refs      map[string]string `json:"refs"`
 	RecentIDs []string          `json:"recent_ids"`
@@ -193,7 +201,11 @@ func Publish(ctx context.Context, st storage.Store, e *wal.Entry, opt Options) (
 		}
 		next := cur.clone()
 		next.LastSeq++
-		next.Entries = append(next.Entries, Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID)})
+		ptr := Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID), Kind: string(e.Kind)}
+		if e.Pack != nil {
+			ptr.Size = e.Pack.Size
+		}
+		next.Entries = append(next.Entries, ptr)
 		for _, u := range e.RefUpdates {
 			if wal.IsZero(u.New) {
 				delete(next.Refs, u.Ref)

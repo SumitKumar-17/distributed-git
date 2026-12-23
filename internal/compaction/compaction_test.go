@@ -51,7 +51,7 @@ func (e *env) push(msg string) error {
 }
 
 func (e *env) compactor(t *testing.T, st storage.Store) *Compactor {
-	return &Compactor{Store: st, Replica: materializer.New(st, t.TempDir(), quiet), Node: "primary", Log: quiet, MinEntries: 1}
+	return &Compactor{Store: st, Replica: materializer.New(st, t.TempDir(), quiet), Node: "primary", Log: quiet, MinMerge: 4, BaseBytes: 64}
 }
 
 // assertRebuilds checks that a brand new replica reconstructs the exact head.
@@ -73,30 +73,96 @@ func assertRebuilds(t *testing.T, st storage.Store, head string) (applied int) {
 	return res.Applied
 }
 
-func TestCompactTrimsLogAndRebuildUsesSnapshot(t *testing.T) {
+func TestGeometricMergeShortensLogAndRebuildMatches(t *testing.T) {
+	ctx := context.Background()
 	st := storage.NewMemory()
 	e := newEnv(t, st)
-	for i := 0; i < 8; i++ {
+	c := e.compactor(t, st)
+	var total int
+	for i := 0; i < 40; i++ {
 		if err := e.push(fmt.Sprint("c", i)); err != nil {
 			t.Fatal(err)
 		}
+		// Compact as we go, like the background loop does.
+		res, err := c.Compact(ctx, "o/r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += res.Merges
 	}
-	c := e.compactor(t, st)
-	res, err := c.Compact(context.Background(), "o/r")
-	if err != nil || res.Skipped || res.SnapshotSeq != 8 || res.EntriesDrop != 8 {
-		t.Fatalf("%+v %v", res, err)
+	idx, _, _ := index.Load(ctx, st, "o/r")
+	if idx.LastSeq != 40 {
+		t.Fatalf("last_seq %d", idx.LastSeq)
 	}
-	idx, _, _ := index.Load(context.Background(), st, "o/r")
-	if idx.Snapshot == nil || len(idx.Entries) != 0 || idx.LastSeq != 8 {
-		t.Fatalf("index after compaction: %+v", idx)
+	if len(idx.Entries) > 12 || idx.Frontier == 0 || total == 0 {
+		t.Fatalf("log not compacted: %d pointers, frontier %d, merges %d", len(idx.Entries), idx.Frontier, total)
 	}
-	e.push("after")
-	if applied := assertRebuilds(t, st, e.head); applied != 1 {
-		t.Fatalf("replay should be 1 entry after snapshot, got %d", applied)
+	// Pointers tile [1, last_seq] without gaps or overlaps.
+	next := uint64(1)
+	for _, p := range idx.Entries {
+		if p.Start() != next {
+			t.Fatalf("pointer %+v does not start at %d", p, next)
+		}
+		next = p.Seq + 1
+	}
+	if next != 41 {
+		t.Fatalf("pointers end at %d", next-1)
+	}
+	if applied := assertRebuilds(t, st, e.head); applied != len(idx.Entries) {
+		t.Fatalf("rebuild replayed %d, index has %d pointers", applied, len(idx.Entries))
 	}
 }
 
-func TestStaleReplicaRecoversThroughSnapshot(t *testing.T) {
+func TestCompactionPreservesBranchCreateAndDelete(t *testing.T) {
+	ctx := context.Background()
+	st := storage.NewMemory()
+	e := newEnv(t, st)
+	push := func(id string, ups ...wal.RefUpdate) {
+		sha := e.cl.Commit(id)
+		var pack []byte
+		if wal.IsZero(e.head) {
+			pack = e.cl.Pack(sha)
+		} else {
+			pack = e.cl.Pack(sha, e.head)
+		}
+		for i := range ups {
+			if ups[i].New == "NEW" {
+				ups[i].New = sha
+			}
+		}
+		if _, err := e.mgr.Commit(ctx, refs.Request{Repo: "o/r", ID: id, Pack: pack, Updates: ups}); err != nil {
+			t.Fatal(err)
+		}
+		e.head = sha
+	}
+	push("a", wal.RefUpdate{Ref: "refs/heads/main", Old: wal.ZeroSHA, New: "NEW"})
+	main := e.head
+	push("b", wal.RefUpdate{Ref: "refs/heads/feature", Old: wal.ZeroSHA, New: "NEW"})
+	feat := e.head
+	push("c", wal.RefUpdate{Ref: "refs/heads/main", Old: main, New: "NEW"})
+	main = e.head
+	// delete the feature branch (no pack needed)
+	if _, err := e.mgr.Commit(ctx, refs.Request{Repo: "o/r", ID: "del", Updates: []wal.RefUpdate{{Ref: "refs/heads/feature", Old: feat, New: wal.ZeroSHA}}}); err != nil {
+		t.Fatal(err)
+	}
+	c := e.compactor(t, st)
+	c.MinMerge, c.BaseBytes = 2, 1<<20 // single tier: merge everything
+	if res, err := c.Compact(ctx, "o/r"); err != nil || res.Skipped {
+		t.Fatalf("%+v %v", res, err)
+	}
+	rep := materializer.New(st, t.TempDir(), quiet)
+	defer rep.Lock("o/r")()
+	lr, _, err := rep.Sync(ctx, "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := lr.Refs(ctx)
+	if len(got) != 1 || got["refs/heads/main"] != main {
+		t.Fatalf("refs after compaction rebuild: %v (want only main=%s)", got, main)
+	}
+}
+
+func TestStaleReplicaRecoversAfterCompactionAndGC(t *testing.T) {
 	ctx := context.Background()
 	st := storage.NewMemory()
 	e := newEnv(t, st)
@@ -109,15 +175,18 @@ func TestStaleReplicaRecoversThroughSnapshot(t *testing.T) {
 		e.push(fmt.Sprint("b", i))
 	}
 	c := e.compactor(t, st)
-	c.Compact(ctx, "o/r")
+	if res, err := c.Compact(ctx, "o/r"); err != nil || res.Skipped {
+		t.Fatalf("%+v %v", res, err)
+	}
 	if n, err := c.Collect(ctx, "o/r", 0); err != nil || n == 0 {
 		t.Fatalf("collect: %d %v", n, err)
 	}
 	e.push("tail")
-	// The stale replica needs entries 2..6 which are compacted and deleted.
+	// The stale replica needs entries that were merged and deleted; the merged
+	// pointer straddles its position and applies cleanly, or it rebuilds.
 	defer rep.Lock("o/r")()
 	lr, res, err := rep.Sync(ctx, "o/r")
-	if err != nil || !res.Rebuilt {
+	if err != nil {
 		t.Fatalf("%+v %v", res, err)
 	}
 	got, _ := lr.Refs(ctx)
@@ -131,22 +200,22 @@ func TestCrashBeforeIndexPublishLeavesRepoIntact(t *testing.T) {
 	mem := storage.NewMemory()
 	f := storage.NewFaulty(mem)
 	e := newEnv(t, mem)
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		e.push(fmt.Sprint("c", i))
 	}
 	before, _, _ := index.Load(ctx, mem, "o/r")
-	// The compactor dies when it tries to publish the snapshot.
+	// The compactor dies when it tries to publish the merged pointer.
 	f.AddRule(storage.Rule{Op: "putif", KeyContains: "index.json"})
 	c := e.compactor(t, f)
 	if _, err := c.Compact(ctx, "o/r"); err == nil {
 		t.Fatal("expected injected failure")
 	}
 	after, _, _ := index.Load(ctx, mem, "o/r")
-	if after.LastSeq != before.LastSeq || len(after.Entries) != len(before.Entries) || after.Snapshot != nil {
+	if after.LastSeq != before.LastSeq || len(after.Entries) != len(before.Entries) || after.Frontier != 0 {
 		t.Fatal("failed compaction must not change the index")
 	}
 	assertRebuilds(t, mem, e.head)
-	// Retry succeeds; leftover snapshot objects are harmless and reused.
+	// Retry succeeds; leftover objects are harmless and reused.
 	f.ClearRules()
 	if res, err := c.Compact(ctx, "o/r"); err != nil || res.Skipped {
 		t.Fatalf("%+v %v", res, err)
@@ -163,6 +232,7 @@ func TestCompactionRacesWithPushes(t *testing.T) {
 			e.push(fmt.Sprint("s", i))
 		}
 		c := e.compactor(t, st)
+		c.MinMerge = 2
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() {
@@ -193,7 +263,7 @@ func TestCollectKeepsRecentAndLiveObjects(t *testing.T) {
 	ctx := context.Background()
 	st := storage.NewMemory()
 	e := newEnv(t, st)
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		e.push(fmt.Sprint("c", i))
 	}
 	c := e.compactor(t, st)

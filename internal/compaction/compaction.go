@@ -1,15 +1,27 @@
-// Package compaction folds the WAL prefix into a snapshot so that recovery
-// replays a bounded number of entries, and collects obsolete objects.
+// Package compaction keeps the WAL short with size-tiered (geometric)
+// merging that is itself recorded in the log, and collects obsolete objects.
 //
-// Safety argument (see docs/design-decisions.md D9):
-//   - A snapshot at sequence N describes the repository state after entry N.
-//     It is immutable and uploaded before it is referenced.
-//   - The only mutation is a CAS on the index that sets snapshot=N and drops
-//     pointers with seq <= N. Entries and refs after N are untouched, so a push
-//     racing with compaction either lands before the CAS (and is retained,
-//     since its seq > N or it forces a retry) or after it (and is appended to
-//     the trimmed list). No acknowledged ref state is ever removed from the
-//     index.
+// Model. The index holds an ordered list of pointers. A pointer covers either
+// one push or, after compaction, a contiguous range [from, to] of earlier
+// pushes. Merging k adjacent pointers of similar size produces one pointer
+// whose WAL entry carries one pack (the objects introduced by the range) and
+// the absolute ref state at `to`. Sizes therefore form a geometric staircase
+// (large old packs, small recent ones) and each byte is rewritten O(log n)
+// times, unlike a full snapshot that rewrites the whole repository every time.
+// The highest `to` of any compaction pointer is the compaction frontier.
+//
+// Safety argument (design D9/D15):
+//   - The compaction entry and its pack are immutable and uploaded before they
+//     are referenced.
+//   - The only mutation is one CAS on the index that replaces pointers
+//     [i..j] by the merged pointer, after verifying that exactly those
+//     pointers are still adjacent in the current index. Pointers after j and
+//     the ref map are untouched, so a racing push either lands first (the CAS
+//     fails, we re-plan) or after (it is appended behind the merged pointer).
+//     No acknowledged ref state leaves the index.
+//   - Applying the merged pointer is equivalent to applying the range: the
+//     pack contains exactly reachable(refs at to) minus reachable(refs at
+//     from-1) and the ref state is absolute.
 //   - Deletion happens strictly later (Collect), only for objects the index no
 //     longer references and only after a retention window.
 package compaction
@@ -22,9 +34,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/bits"
 	"math/rand"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/SumitKumar-17/distributed-git/internal/index"
@@ -38,18 +50,25 @@ type Compactor struct {
 	Replica *materializer.Replica
 	Node    string
 	Log     *slog.Logger
-	// MinEntries is the number of indexed WAL entries that triggers compaction.
+	// MinMerge is how many adjacent same-tier pointers trigger a merge
+	// (default 4). MinEntries is accepted as a legacy alias.
+	MinMerge   int
 	MinEntries int
-	// RepackLocal also consolidates the local git packs after a snapshot.
+	// BaseBytes and TierBits define tiers: tier = bitlen(size/BaseBytes)/TierBits,
+	// so with TierBits=2 each tier is 4x larger than the previous one.
+	BaseBytes int64
+	TierBits  int
+	// RepackLocal also consolidates the local git packs after a merge.
 	RepackLocal bool
 }
 
 type Result struct {
-	Skipped      bool
-	SnapshotSeq  uint64
-	EntriesDrop  int
-	SnapshotSize int64
-	Duration     time.Duration
+	Skipped     bool
+	Merges      int    // merge operations performed
+	Merged      int    // pointers consumed by merges
+	FrontierSeq uint64 // compaction frontier after the run
+	PackBytes   int64  // bytes of merged packs written
+	Duration    time.Duration
 }
 
 func (c *Compactor) log() *slog.Logger {
@@ -59,125 +78,226 @@ func (c *Compactor) log() *slog.Logger {
 	return c.Log
 }
 
-// Compact creates a snapshot at the replica's current sequence and publishes
-// it. It is safe to run concurrently with pushes and to crash at any point.
+func (c *Compactor) minMerge() int {
+	switch {
+	case c.MinMerge > 0:
+		return c.MinMerge
+	case c.MinEntries > 1:
+		return c.MinEntries
+	}
+	return 4
+}
+
+func (c *Compactor) tier(size int64) int {
+	base, tb := c.BaseBytes, c.TierBits
+	if base <= 0 {
+		base = 4096
+	}
+	if tb <= 0 {
+		tb = 2
+	}
+	return bits.Len64(uint64(size/base)) / tb
+}
+
+// plan returns the half-open pointer range [i, j) to merge, or ok=false.
+func (c *Compactor) plan(ptrs []index.Pointer) (i, j int, ok bool) {
+	n := len(ptrs)
+	if n < c.minMerge() {
+		return 0, 0, false
+	}
+	t := c.tier(ptrs[n-1].Size)
+	i = n - 1
+	for i > 0 && c.tier(ptrs[i-1].Size) == t {
+		i--
+	}
+	if n-i < c.minMerge() {
+		return 0, 0, false
+	}
+	return i, n, true
+}
+
+// Compact merges until the geometric invariant holds. It is safe to run
+// concurrently with pushes and other compactors, and to crash at any point.
 func (c *Compactor) Compact(ctx context.Context, repo string) (*Result, error) {
 	start := time.Now()
-	idx, _, err := index.Load(ctx, c.Store, repo)
-	if err != nil {
-		return nil, err
-	}
-	if len(idx.Entries) < max(c.MinEntries, 1) {
-		return &Result{Skipped: true}, nil
-	}
-
-	// 1. Materialize at a known sequence N and verify it against the index.
-	unlock := c.Replica.Lock(repo)
-	lr, sres, err := c.Replica.Sync(ctx, repo)
-	if err != nil {
-		unlock()
-		return nil, fmt.Errorf("compaction: materialize: %w", err)
-	}
-	seq := sres.Seq
-	refs, err := lr.Refs(ctx)
-	if err != nil {
-		unlock()
-		return nil, err
-	}
-	// The local state is only snapshot-worthy if it equals the index at seq.
-	// Sync verified refs against the index version it caught up to, whose
-	// LastSeq is seq.
-	tips := make([]string, 0, len(refs))
-	for _, sha := range refs {
-		tips = append(tips, sha)
-	}
-	sort.Strings(tips)
-	pack, err := lr.PackReachable(ctx, tips)
-	unlock()
-	if err != nil {
-		return nil, err
-	}
-
-	// 2. Upload immutable snapshot objects. Idempotent keys; crash-safe.
-	var pref *wal.PackRef
-	if len(pack) > 0 {
-		ps := sha256.Sum256(pack)
-		pref = &wal.PackRef{Key: wal.PackKey(repo, hex.EncodeToString(ps[:])), SHA256: hex.EncodeToString(ps[:]), Size: int64(len(pack))}
-		if _, err := c.Store.Put(ctx, pref.Key, pack); err != nil {
-			return nil, err
-		}
-	}
-	man := wal.Snapshot{Version: 1, Repo: repo, Seq: seq, Refs: refs, Pack: pref, CreatedAt: time.Now().UTC()}
-	mb, err := json.Marshal(man)
-	if err != nil {
-		return nil, err
-	}
-	ms := sha256.Sum256(mb)
-	sref := &index.SnapshotRef{Seq: seq, Key: wal.SnapshotKey(repo, seq, hex.EncodeToString(ms[:8])), SHA256: hex.EncodeToString(ms[:])}
-	if _, err := c.Store.Put(ctx, sref.Key, mb); err != nil {
-		return nil, err
-	}
-
-	// 3. Publish: CAS the index, retrying when pushes race with us.
-	dropped := 0
-	for attempt := 1; attempt <= 64; attempt++ {
-		cur, ver, err := index.Load(ctx, c.Store, repo)
+	res := &Result{}
+	for round := 0; round < 32; round++ {
+		idx, _, err := index.Load(ctx, c.Store, repo)
 		if err != nil {
 			return nil, err
 		}
-		if cur.Snapshot != nil && cur.Snapshot.Seq >= seq {
-			return &Result{Skipped: true, SnapshotSeq: cur.Snapshot.Seq}, nil // someone compacted further
-		}
-		if seq > cur.LastSeq {
-			return nil, errors.New("compaction: snapshot is ahead of the index (store regressed)")
-		}
-		next := *cur
-		next.Snapshot = sref
-		next.Entries = nil
-		for _, p := range cur.Entries {
-			if p.Seq > seq {
-				next.Entries = append(next.Entries, p)
-			} else {
-				dropped++
-			}
-		}
-		next.UpdatedAt, next.UpdatedBy = time.Now().UTC(), c.Node
-		b, _ := json.Marshal(&next)
-		if _, err := c.Store.PutIf(ctx, wal.IndexKey(repo), b, ver); err == nil {
+		res.FrontierSeq = idx.Frontier
+		i, j, ok := c.plan(idx.Entries)
+		if !ok {
 			break
-		} else if !errors.Is(err, storage.ErrPreconditionFailed) {
+		}
+		done, bytes, err := c.merge(ctx, repo, idx, i, j)
+		if err != nil {
 			return nil, err
 		}
-		dropped = 0
-		select {
-		case <-time.After(time.Duration(rand.Intn(10)+1) * time.Millisecond):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		if attempt == 64 {
-			return nil, index.ErrTooManyRetries
+		if done {
+			res.Merges++
+			res.Merged += j - i
+			res.PackBytes += bytes
+			res.FrontierSeq = max(res.FrontierSeq, idx.Entries[j-1].Seq)
 		}
 	}
-	if c.RepackLocal {
-		u := c.Replica.Lock(repo)
-		if lr, err := openLocal(c.Replica, repo); err == nil {
-			if err := lr.RepackLocal(ctx); err != nil {
-				c.log().Warn("local repack failed", "repo", repo, "err", err)
-			}
-		}
-		u()
+	res.Skipped = res.Merges == 0
+	res.Duration = time.Since(start)
+	if !res.Skipped {
+		c.log().Info("compacted", "repo", repo, "merges", res.Merges, "pointers", res.Merged, "frontier", res.FrontierSeq, "ms", res.Duration.Milliseconds())
 	}
-	res := &Result{SnapshotSeq: seq, EntriesDrop: dropped, SnapshotSize: int64(len(pack)), Duration: time.Since(start)}
-	c.log().Info("compacted", "repo", repo, "snapshot_seq", seq, "dropped", dropped, "ms", res.Duration.Milliseconds())
 	return res, nil
 }
 
-// Collect deletes WAL entries, packs and snapshots that the index no longer
-// references and that are older than retention. It never deletes an object
-// referenced by the index, a retained entry or the current snapshot, and it
-// only deletes packs that an expired entry or snapshot referenced (a pack
-// with no referrer at all might belong to a push between its pack upload and
-// entry upload, so it is left alone).
+// refsThrough replays pointers up to and including seq (a pointer boundary).
+func (c *Compactor) refsThrough(ctx context.Context, idx *index.Index, seq uint64) (map[string]string, error) {
+	refs := map[string]string{}
+	for _, p := range idx.Entries {
+		if p.Seq > seq {
+			break
+		}
+		e, err := wal.Load(ctx, c.Store, p.Key)
+		if err != nil {
+			return nil, err
+		}
+		if e.Kind == wal.KindCompaction {
+			refs = map[string]string{}
+			for k, v := range e.RefsAfter {
+				refs[k] = v
+			}
+			continue
+		}
+		for _, u := range e.RefUpdates {
+			if wal.IsZero(u.New) {
+				delete(refs, u.Ref)
+			} else {
+				refs[u.Ref] = u.New
+			}
+		}
+	}
+	return refs, nil
+}
+
+func values(m map[string]string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, v := range m {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// merge replaces idx.Entries[i:j] by one compaction pointer.
+func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i, j int) (done bool, packBytes int64, err error) {
+	group := append([]index.Pointer(nil), idx.Entries[i:j]...)
+	from, to := group[0].Start(), group[len(group)-1].Seq
+
+	before, err := c.refsThrough(ctx, idx, from-1)
+	if err != nil {
+		return false, 0, err
+	}
+	after, err := c.refsThrough(ctx, idx, to)
+	if err != nil {
+		return false, 0, err
+	}
+
+	// Objects come from the local replica, brought up to date first.
+	unlock := c.Replica.Lock(repo)
+	lr, _, err := c.Replica.Sync(ctx, repo)
+	if err != nil {
+		unlock()
+		return false, 0, fmt.Errorf("compaction: materialize: %w", err)
+	}
+	pack, err := lr.PackRange(ctx, values(after), values(before))
+	unlock()
+	if err != nil {
+		return false, 0, err
+	}
+
+	e := &wal.Entry{Repo: repo, Kind: wal.KindCompaction, Node: c.Node, CreatedAt: time.Now().UTC(),
+		Range: &wal.Range{From: from, To: to}, RefsAfter: after}
+	sum := "empty"
+	if len(pack) > 0 {
+		h := sha256.Sum256(pack)
+		sha := hex.EncodeToString(h[:])
+		sum = sha[:12]
+		e.Pack = &wal.PackRef{Key: wal.PackKey(repo, sha), SHA256: sha, Size: int64(len(pack))}
+		if _, err := c.Store.Put(ctx, e.Pack.Key, pack); err != nil {
+			return false, 0, err
+		}
+	}
+	e.ID = fmt.Sprintf("cmp-%d-%d-%s", from, to, sum)
+	eb, err := e.Encode()
+	if err != nil {
+		return false, 0, err
+	}
+	ekey := wal.EntryKey(repo, e.ID)
+	if _, err := c.Store.Put(ctx, ekey, eb); err != nil {
+		return false, 0, err
+	}
+	ptr := index.Pointer{Seq: to, From: from, ID: e.ID, Key: ekey, Kind: string(wal.KindCompaction)}
+	if e.Pack != nil {
+		ptr.Size = e.Pack.Size
+	}
+
+	for attempt := 1; attempt <= 64; attempt++ {
+		cur, ver, err := index.Load(ctx, c.Store, repo)
+		if err != nil {
+			return false, 0, err
+		}
+		pos := -1
+		for k, p := range cur.Entries {
+			if p.ID == group[0].ID {
+				pos = k
+				break
+			}
+		}
+		if pos < 0 || pos+len(group) > len(cur.Entries) {
+			return false, 0, nil // someone else already merged this range
+		}
+		for k, g := range group {
+			if cur.Entries[pos+k].ID != g.ID {
+				return false, 0, nil
+			}
+		}
+		next := *cur
+		next.Entries = append(append(append([]index.Pointer(nil), cur.Entries[:pos]...), ptr), cur.Entries[pos+len(group):]...)
+		next.Frontier = max(cur.Frontier, to)
+		next.UpdatedAt, next.UpdatedBy = time.Now().UTC(), c.Node
+		b, _ := json.Marshal(&next)
+		if _, err := c.Store.PutIf(ctx, wal.IndexKey(repo), b, ver); err == nil {
+			if c.RepackLocal {
+				u := c.Replica.Lock(repo)
+				if lr, err := openLocal(c.Replica, repo); err == nil {
+					if err := lr.RepackLocal(ctx); err != nil {
+						c.log().Warn("local repack failed", "repo", repo, "err", err)
+					}
+				}
+				u()
+			}
+			return true, ptr.Size, nil
+		} else if !errors.Is(err, storage.ErrPreconditionFailed) {
+			return false, 0, err
+		}
+		select {
+		case <-time.After(time.Duration(rand.Intn(10)+1) * time.Millisecond):
+		case <-ctx.Done():
+			return false, 0, ctx.Err()
+		}
+	}
+	return false, 0, index.ErrTooManyRetries
+}
+
+// Collect deletes WAL entries and packs that the index no longer references
+// and that are older than retention. It never deletes anything referenced by
+// the index or by a recent orphan entry, and it only deletes packs that an
+// expired entry referenced (a pack with no referrer at all might belong to a
+// push between its pack upload and entry upload, so it is left alone).
 func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Duration) (deleted int, err error) {
 	idx, _, err := index.Load(ctx, c.Store, repo)
 	if err != nil {
@@ -195,24 +315,10 @@ func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Dur
 			livePack[e.Pack.Key] = true
 		}
 	}
-	liveSnap := ""
-	if idx.Snapshot != nil {
-		liveSnap = idx.Snapshot.Key
-		if b, _, err := c.Store.Get(ctx, liveSnap); err == nil {
-			var s wal.Snapshot
-			if json.Unmarshal(b, &s) == nil && s.Pack != nil {
-				livePack[s.Pack.Key] = true
-			}
-		} else {
-			return 0, fmt.Errorf("collect: live snapshot unreadable: %w", err)
-		}
-	}
 	cutoff := time.Now().Add(-retention)
-	prefix := "repos/" + repo + "/"
 	candidatePacks := map[string]bool{}
 	retainedPacks := map[string]bool{}
-
-	walKeys, err := c.Store.List(ctx, prefix+"wal/")
+	walKeys, err := c.Store.List(ctx, "repos/"+repo+"/wal/")
 	if err != nil {
 		return 0, err
 	}
@@ -232,36 +338,6 @@ func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Dur
 		}
 		if e.Pack != nil {
 			candidatePacks[e.Pack.Key] = true
-		}
-		if err := c.Store.Delete(ctx, k); err != nil {
-			return deleted, err
-		}
-		deleted++
-	}
-	snapKeys, err := c.Store.List(ctx, prefix+"snapshots/")
-	if err != nil {
-		return deleted, err
-	}
-	for _, k := range snapKeys {
-		if k == liveSnap || !strings.HasSuffix(k, ".snap") {
-			continue
-		}
-		b, _, err := c.Store.Get(ctx, k)
-		if err != nil {
-			continue
-		}
-		var s wal.Snapshot
-		if json.Unmarshal(b, &s) != nil {
-			continue
-		}
-		if s.CreatedAt.After(cutoff) {
-			if s.Pack != nil {
-				retainedPacks[s.Pack.Key] = true
-			}
-			continue
-		}
-		if s.Pack != nil {
-			candidatePacks[s.Pack.Key] = true
 		}
 		if err := c.Store.Delete(ctx, k); err != nil {
 			return deleted, err
