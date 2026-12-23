@@ -56,7 +56,7 @@ Minimal in-repo SigV4 client (about 200 lines) to avoid a heavy SDK dependency a
 
 A fault-injecting `Store` wrapper can fail, delay or crash at named points (before/after put, before/after CAS). Scenario tests use it deterministically.
 
-## D14. Local reference transaction around the index CAS (planned, article-faithful)
+## D14. Local reference transaction around the index CAS (implemented, article-faithful)
 
 The article's push flow prepares a reference transaction on the local repo (locks the ref and verifies the old value), then conditionally updates the index, then commits (or aborts) the transaction. Git supports this directly with `git update-ref --stdin` (`start`, `prepare`, `commit`, `abort`). Our first implementation validates old values against `index.refs` and applies locally after publication, which is equivalent for correctness (the CAS is the linearization point) but does not serialize same-node pushes through git's ref locks. We will add prepare/commit/abort around the CAS so the local repo participates in the transaction as described, and test crash points between prepare and commit.
 

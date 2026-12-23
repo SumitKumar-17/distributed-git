@@ -87,7 +87,7 @@ export default function Page() {
             Persist immutable objects first, publish with one conditional write, acknowledge last. The step names are the ones used in the article&apos;s figure, mapped onto our protocol,
             including the one step we have not built yet.
           </p>
-          <Figure n={6} wide caption="PUSH, INDEX, UPLOAD, GET, LOCK, PUT, REF TXN. LOCK and the final commit are planned in D14; today old values are validated against the index.">
+          <Figure n={6} wide caption="PUSH, INDEX, UPLOAD, GET, LOCK, PUT, REF TXN. LOCK is git's prepared reference transaction (D14); the index CAS is the cross-node linearization point.">
             <DiagramPlayer scene={sceneById("push")} />
           </Figure>
         </Section>

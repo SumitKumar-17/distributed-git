@@ -58,10 +58,10 @@ const push: Scene = {
     },
     {
       title: "LOCK",
-      body: "The article prepares a reference transaction on the local repository here: lock each ref and verify its old value, then hold. Halyard does not do this yet. Today it validates old values against index.refs at publish time (D4) and updates local refs afterwards. Decision D14 adds git update-ref prepare and commit around the CAS so same-node pushes serialize through git's own ref locks.",
-      ref: "design-decisions.md: D4, D14 (planned)",
+      body: "The article prepares a reference transaction on the local repository here: lock each ref and verify its old value, then hold. Halyard does the same with git update-ref --stdin (start, prepare): same-node pushes serialize through git's own ref locks. The index CAS then validates old values against index.refs (D4), which is what makes the push linearizable across nodes.",
+      ref: "design-decisions.md: D4, D14",
       active: ["A"],
-      set: { A: ["prepare ref txn", "(planned, D14)", "today: check index.refs"] },
+      set: { A: ["prepare ref txn", "update-ref --stdin prepare", "locks refs, verifies old values"] },
     },
     {
       title: "PUT",
@@ -74,7 +74,7 @@ const push: Scene = {
     },
     {
       title: "REF TXN",
-      body: "With the index published the node commits the reference transaction (D14), or today applies the ref updates locally, and acknowledges the client. The ack only follows persistence. Replicas learn of seq 42 by gossip, shown in the replication figure.",
+      body: "With the index published the node commits the prepared reference transaction (D14) and acknowledges the client. The ack only follows persistence. Replicas learn of seq 42 by gossip, shown in the replication figure.",
       ref: "protocol.md: Publish algorithm step 6; design-decisions.md: D14",
       ok: ["client", "A"],
       flows: [{ e: "gA", label: "ok", rev: true }, { e: "cg", label: "ok", rev: true }],
