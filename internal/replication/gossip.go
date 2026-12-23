@@ -184,3 +184,8 @@ func (g *Gossiper) deliver(pkt []byte) {
 
 // Forget clears dedupe memory for a repo (used after a rebuild or restart).
 func (g *Gossiper) Forget(repo string) { g.mu.Lock(); delete(g.seen, repo); g.mu.Unlock() }
+
+// Faults returns the currently configured drop rate and delay.
+func (g *Gossiper) Faults() (drop float64, delay time.Duration) {
+	return float64(g.dropRate.Load()) / 1e9, time.Duration(g.delayNs.Load())
+}

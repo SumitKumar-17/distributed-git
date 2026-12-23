@@ -25,6 +25,7 @@ func (n *Node) Handler() http.Handler {
 		fmt.Fprintln(w, "ok")
 	})
 	mux.HandleFunc("/metrics", n.metrics)
+	n.registerAdmin(mux)
 	mux.HandleFunc("/", n.git)
 	return mux
 }
