@@ -102,7 +102,7 @@ export function WalExplorer() {
   const gapless = idx ? entries.every((e, i) => (i === 0 ? (e.from ?? e.seq) === 1 : (e.from ?? e.seq) === entries[i - 1].seq + 1)) && (entries.length === 0 || entries[entries.length - 1].seq === idx.last_seq) : true;
 
   return (
-    <div style={{ display: "grid", gap: "1.5rem" }}>
+    <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "minmax(0, 1fr)" }}>
       <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "end" }}>
         <label className="field" style={{ minWidth: "16rem" }}>Repository
           {repos.length ? (

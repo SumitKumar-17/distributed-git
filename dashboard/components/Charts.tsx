@@ -85,6 +85,12 @@ export function LineChart({ series, xLabel, yLabel, logX, title }: { series: Ser
   const X = (x: number) => L + fx(x) * (W - L - R);
   const Y = (y: number) => T + (1 - y / ymax) * (H - T - B);
   const xt = Array.from(new Set(xs)).sort((a, b) => a - b);
+  // end labels, pushed apart so direct labels never overlap
+  const ends = series
+    .map((s) => ({ id: s.id, y: Y([...s.points].sort((a, b) => a.x - b.x).slice(-1)[0]?.y ?? 0) }))
+    .sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;
+  const labelY = new Map(ends.map((e) => [e.id, e.y]));
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} style={{ width: "100%", height: "auto", fontFamily: "var(--font-sans)" }}>
       {[0, 0.25, 0.5, 0.75, 1].map((t) => (
@@ -101,6 +107,7 @@ export function LineChart({ series, xLabel, yLabel, logX, title }: { series: Ser
       <text transform={`translate(12 ${(T + H - B) / 2}) rotate(-90)`} textAnchor="middle" style={{ fontSize: 11, fill: "var(--ink-2)" }}>{yLabel}</text>
       {series.map((s) => {
         const c = PALETTE[s.tone % PALETTE.length];
+        const mine = labelY.get(s.id);
         const pts = [...s.points].sort((a, b) => a.x - b.x);
         const last = pts[pts.length - 1];
         return (
@@ -112,7 +119,7 @@ export function LineChart({ series, xLabel, yLabel, logX, title }: { series: Ser
                 <circle cx={X(p.x)} cy={Y(p.y)} r={3} style={{ fill: s.dashed ? "var(--paper)" : c, stroke: c, strokeWidth: 1.5 }} />
               </g>
             ))}
-            {last && <text x={X(last.x) + 8} y={Y(last.y) + 4} style={{ fontSize: 10.5, fill: c, fontWeight: 600 }}>{s.label}</text>}
+            {last && <text x={X(last.x) + 8} y={(mine ?? Y(last.y)) + 4} style={{ fontSize: 10.5, fill: c, fontWeight: 600 }}>{s.label}</text>}
           </g>
         );
       })}

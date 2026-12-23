@@ -93,7 +93,7 @@ function Caveats({ f, extra }: { f: BenchFile; extra?: string[] }) {
     <div className="panel">
       <header>Method and caveats</header>
       <div className="body" style={{ fontFamily: "var(--font-sans)", fontSize: "0.8rem" }}>
-        <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        <ul style={{ margin: 0, paddingLeft: "1.1rem", listStyle: "disc", display: "grid", gap: "0.35rem" }}>
           <li>Each value is the median over the repetitions recorded for that row. Bars show the median; whiskers show the minimum to maximum.</li>
           <li>Values are drawn exactly as stored in <span className="mono">{f.file}</span>. Nothing is smoothed or extrapolated.</li>
           <li>All systems ran on one host, so clients, servers and git processes compete for the same CPU and disk. Compare systems to each other within a run, not to other hardware.</li>
@@ -134,9 +134,9 @@ function StatTable({ rows, unit }: { rows: { label: string; s: Summary[string]; 
 
 function Layout({ chart, side }: { chart: React.ReactNode; side: React.ReactNode }) {
   return (
-    <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", alignItems: "start" }}>
-      <div style={{ gridColumn: "span 1" }}>{chart}</div>
-      <div style={{ display: "grid", gap: "1rem" }}>{side}</div>
+    <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 24rem), 1fr))", alignItems: "start" }}>
+      <div style={{ minWidth: 0 }}>{chart}</div>
+      <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0 }}>{side}</div>
     </div>
   );
 }
@@ -265,7 +265,7 @@ function ScalingPanel({ files }: { files: BenchFile[] }) {
                     {f.scaling.caveat && <p className="pill warn" style={{ whiteSpace: "normal", marginTop: "0.6rem" }}>{f.scaling.caveat}</p>}
                   </div>
                 </div>
-                <Caveats f={f} extra={["Our replica counts are scaled down to what one host can run. Every node and client shares that host, so curves bend where CPU saturates, not where the architecture does.", ...f.scaling.series.filter((s) => s.system.simulated).map((s) => `${s.system.id} uses a simulated latency of ${s.system.sim_latency_ms ?? 0} ms (a model parameter).`), ...(overlay ? ["Dashed grey curves are the article's published charts as read from the figures (approximate, see docs/research-notes.md section 9.2). They come from a different system, hardware and scale and are not our results."] : [])]} />
+                <Caveats f={f} extra={["Our replica counts are scaled down to what one host can run. Every node and client shares that host, so curves bend where CPU saturates, not where the architecture does.", ...f.scaling.series.filter((s) => s.system.simulated).map((s) => `${s.system.id} uses a simulated latency of ${s.system.sim_latency_ms ?? 0} ms (a model parameter).`), ...(overlay ? ["The reference charts are the article's published curves as read from the figures (approximate, see docs/research-notes.md section 9.2). They come from a different system, hardware and scale and are not our results."] : [])]} />
               </>
             }
           />
@@ -281,7 +281,7 @@ function ScalingCharts({ f, overlay, logX }: { f: BenchFile | null; overlay: boo
     { key: "pushes_per_min" as const, title: "Pushes per minute" },
   ];
   return (
-    <div style={{ display: "grid", gap: "1.5rem" }}>
+    <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "minmax(0, 1fr)" }}>
       {defs.map((d) => {
         const series: Series[] = (f?.scaling?.series ?? []).map((s, i) => ({
           id: s.system.id,
@@ -289,13 +289,20 @@ function ScalingCharts({ f, overlay, logX }: { f: BenchFile | null; overlay: boo
           tone: i,
           points: s.points.filter((p) => p.summary[d.key]).map((p) => ({ x: p.replicas, y: p.summary[d.key].median!, lo: p.summary[d.key].min, hi: p.summary[d.key].max })),
         }));
-        if (overlay) REF[d.key].forEach((r, i) => series.push({ id: r.id, label: r.label, tone: 4 + i, dashed: true, points: REF_X.map((x, k) => ({ x, y: r.y[k] })) }));
+        const ref: Series[] = REF[d.key].map((r, i) => ({ id: r.id, label: r.label, tone: 4 + i, dashed: true, points: REF_X.map((x, k) => ({ x, y: r.y[k] })) }));
         return (
           <figure className="fig" key={d.key} style={{ margin: 0 }}>
             <LineChart series={series} xLabel="replicas" yLabel={d.title.toLowerCase()} logX={logX} title={`${d.title} against replica count`} />
             <figcaption>
-              <b>{d.title}</b> against number of replicas. Solid lines with whiskers: our measurements (median, min to max). {overlay ? "Dashed hollow lines: the article's published curves, approximate readings, not our results." : ""}
+              <b>{d.title}</b> against number of replicas: our measurements (median, whiskers min to max).
             </figcaption>
+            {overlay && (
+              <div style={{ marginTop: "1rem", paddingTop: "0.8rem", borderTop: "1px dashed var(--rule)" }}>
+                <div className="pill warn" style={{ marginBottom: "0.4rem" }}>Reference only: the article&apos;s published curves, not our results</div>
+                <LineChart series={ref} xLabel="replicas (different scale from ours)" yLabel={d.title.toLowerCase()} logX={false} title={`Article reference: ${d.title} against replica count`} />
+                <figcaption>Approximate readings of the article&apos;s two charts (docs/research-notes.md section 9.2), on their own axes. Different system, hardware and scale; shown for shape only.</figcaption>
+              </div>
+            )}
           </figure>
         );
       })}
@@ -319,7 +326,7 @@ export function BenchmarkExplorer({ files, dir }: { files: BenchFile[]; dir: str
   const cur = avail.some((t) => t[0] === tab) ? tab : avail[0]?.[0] ?? "scaling";
   if (!files.length) {
     return (
-      <div style={{ display: "grid", gap: "2rem" }}>
+      <div style={{ display: "grid", gap: "2rem", gridTemplateColumns: "minmax(0, 1fr)" }}>
         <div className="empty">
           <strong>No benchmark results found.</strong> The site looked for <span className="mono">*.json</span> files in <span className="mono">{dir}</span> and found none. Results are written by the harness; nothing is
           shown until a real run exists. Run <span className="mono">go run ./benchmarks/cmd/bench -profile quick</span> from the repository root, then reload this page.
@@ -345,7 +352,7 @@ export function BenchmarkExplorer({ files, dir }: { files: BenchFile[]; dir: str
           ))}
         </div>
       </div>
-      <div style={{ display: "grid", gap: "1.5rem" }}>
+      <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "minmax(0, 1fr)" }}>
         <RunCard f={f} />
         {cur === "workloads" && <WorkloadPanel f={f} />}
         {["wal_persistence", "replication_lag", "recovery", "compaction"].includes(cur) && <ScenarioPanel f={f} scKey={cur} />}

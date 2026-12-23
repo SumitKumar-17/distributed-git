@@ -114,7 +114,7 @@ const system: Scene = {
       ref: "design-decisions.md: D10 Placement",
       active: ["gw", "A"],
       flows: [{ e: "gA", label: "rank 0" }, { e: "gB", label: "rank 1" }, { e: "gC", label: "rank 2" }],
-      set: { gw: ["rank = hash(repo, node)"] },
+      set: { gw: ["highest weight first"] },
     },
     {
       title: "Nodes hold disposable bare repos",

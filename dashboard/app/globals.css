@@ -1176,3 +1176,8 @@ figure.fig figcaption b {
 .dtable td.wrap {
   white-space: normal;
 }
+
+.panel,
+.fig {
+  min-width: 0;
+}

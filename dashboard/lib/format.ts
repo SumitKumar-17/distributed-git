@@ -10,6 +10,7 @@ export function fmtNum(v: number | undefined, digits = 3): string {
 }
 
 export function metricUnit(key: string): string {
+  if (/_mb_per_s$/.test(key)) return "MB/s";
   if (/_per_min$/.test(key)) return "/min";
   if (/_per_s$/.test(key)) return "/s";
   if (/_ms$/.test(key) || /_ms_/.test(key)) return "ms";

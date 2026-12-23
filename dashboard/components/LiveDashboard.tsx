@@ -60,7 +60,7 @@ export function LiveDashboard() {
   const stale = ov.updatedAt ? Math.round((Date.now() - ov.updatedAt) / 1000) : null;
 
   return (
-    <div style={{ display: "grid", gap: "1.5rem" }}>
+    <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "minmax(0, 1fr)" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", fontFamily: "var(--font-sans)", fontSize: "0.8rem", color: "var(--ink-3)" }}>
         <span className={`pill ${paused ? "warn" : "ok"}`}><span className="dot" />{paused ? "paused" : "live"}</span>
         <span>updated {stale === null ? "never" : `${stale}s ago`}</span>

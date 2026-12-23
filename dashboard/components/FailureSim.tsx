@@ -54,7 +54,7 @@ export function FailureSim() {
   const rbR = rbRepo || repos[0]?.repo || "";
 
   return (
-    <div style={{ display: "grid", gap: "1.5rem" }}>
+    <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "minmax(0, 1fr)" }}>
       <div className="offline" style={{ background: "var(--warn-soft)", borderColor: "color-mix(in srgb, var(--warn) 45%, var(--rule))" }}>
         <h2 style={{ color: "var(--warn)" }}>Acts on the local demo stack</h2>
         Buttons here call the fault API of the coordinator that this site is configured to use. They really stop nodes, delete their local repositories and drop gossip packets. The object store is not touched, which is the point:
