@@ -12,7 +12,7 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M7 `compaction`: geometric range merging recorded in the log, frontier, GC, crash safety
 - [x] M8 `scheduler` + coordinator: rendezvous, health, failover, rebalance
 - [x] M9 Fault-injection suite (12 scenarios)
-- [ ] M10 S3 backend + MinIO compose
+- [x] M10 S3 backend (SigV4, conditional writes) verified against real MinIO; Docker Compose stack and demo script
 - [ ] M11 Benchmarks: baseline, sync-replica, WAL architecture
 - [ ] M12 Dashboard site
 - [ ] M13 Blog-style write-ups in `docs/blog/`
