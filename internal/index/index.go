@@ -1,0 +1,245 @@
+// Package index implements the durable per-repository index and the
+// compare-and-swap publication protocol. The index is the single mutable
+// object that linearizes all writes to a repository.
+package index
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"time"
+
+	"github.com/SumitKumar-17/distributed-git/internal/storage"
+	"github.com/SumitKumar-17/distributed-git/internal/wal"
+)
+
+const (
+	Version     = 1
+	maxRecentID = 256
+)
+
+type SnapshotRef struct {
+	Seq    uint64 `json:"seq"`
+	Key    string `json:"key"`
+	SHA256 string `json:"sha256"`
+}
+
+type Pointer struct {
+	Seq    uint64 `json:"seq"`
+	ID     string `json:"id"`
+	Key    string `json:"key"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+type Index struct {
+	Version   int               `json:"version"`
+	Repo      string            `json:"repo"`
+	LastSeq   uint64            `json:"last_seq"`
+	Snapshot  *SnapshotRef      `json:"snapshot,omitempty"`
+	Entries   []Pointer         `json:"entries"`
+	Refs      map[string]string `json:"refs"`
+	RecentIDs []string          `json:"recent_ids"`
+	UpdatedAt time.Time         `json:"updated_at"`
+	UpdatedBy string            `json:"updated_by"`
+}
+
+// RefConflict is returned when a push's expected old value no longer matches.
+type RefConflict struct {
+	Ref, Want, Have string
+}
+
+func (c *RefConflict) Error() string {
+	return fmt.Sprintf("index: ref %s is %q, push expected %q", c.Ref, c.Have, c.Want)
+}
+
+var ErrTooManyRetries = errors.New("index: publish gave up after repeated CAS conflicts")
+
+func empty(repo string) *Index {
+	return &Index{Version: Version, Repo: repo, Refs: map[string]string{}}
+}
+
+// Load reads the index. A repository without an index yields an empty one
+// with version "" (usable as the create-if-absent precondition).
+func Load(ctx context.Context, st storage.Store, repo string) (*Index, storage.Version, error) {
+	b, v, err := st.Get(ctx, wal.IndexKey(repo))
+	if errors.Is(err, storage.ErrNotFound) {
+		return empty(repo), "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return decode(b, v)
+}
+
+// LoadIfChanged is the freshness probe: notModified is true when the stored
+// version still equals have.
+func LoadIfChanged(ctx context.Context, st storage.Store, repo string, have storage.Version) (*Index, storage.Version, bool, error) {
+	b, v, nm, err := st.GetIfChanged(ctx, wal.IndexKey(repo), have)
+	if errors.Is(err, storage.ErrNotFound) {
+		return empty(repo), "", have == "", nil
+	}
+	if err != nil || nm {
+		return nil, v, nm, err
+	}
+	idx, v, err := decode(b, v)
+	return idx, v, false, err
+}
+
+func decode(b []byte, v storage.Version) (*Index, storage.Version, error) {
+	var idx Index
+	if err := json.Unmarshal(b, &idx); err != nil {
+		return nil, "", fmt.Errorf("index: decode: %w", err)
+	}
+	if idx.Refs == nil {
+		idx.Refs = map[string]string{}
+	}
+	return &idx, v, nil
+}
+
+func (ix *Index) clone() *Index {
+	c := *ix
+	c.Entries = append([]Pointer(nil), ix.Entries...)
+	c.RecentIDs = append([]string(nil), ix.RecentIDs...)
+	c.Refs = make(map[string]string, len(ix.Refs))
+	for k, v := range ix.Refs {
+		c.Refs[k] = v
+	}
+	return &c
+}
+
+func (ix *Index) hasID(id string) (uint64, bool) {
+	for _, p := range ix.Entries {
+		if p.ID == id {
+			return p.Seq, true
+		}
+	}
+	for _, r := range ix.RecentIDs {
+		if r == id {
+			return 0, true
+		}
+	}
+	return 0, false
+}
+
+// CheckRefs validates expected old values against current refs.
+func (ix *Index) CheckRefs(updates []wal.RefUpdate) error {
+	for _, u := range updates {
+		cur := ix.Refs[u.Ref]
+		if wal.IsZero(cur) && wal.IsZero(u.Old) {
+			continue
+		}
+		if cur != u.Old {
+			return &RefConflict{Ref: u.Ref, Want: u.Old, Have: cur}
+		}
+	}
+	return nil
+}
+
+// Result describes a successful publication.
+type Result struct {
+	Seq       uint64
+	Duplicate bool // the entry id was already published
+	Attempts  int
+	Index     *Index
+	Version   storage.Version
+}
+
+type Options struct {
+	Node        string
+	MaxAttempts int
+	BaseBackoff time.Duration
+	MaxBackoff  time.Duration
+}
+
+func (o *Options) defaults() {
+	if o.MaxAttempts == 0 {
+		o.MaxAttempts = 64
+	}
+	if o.BaseBackoff == 0 {
+		o.BaseBackoff = 2 * time.Millisecond
+	}
+	if o.MaxBackoff == 0 {
+		o.MaxBackoff = 100 * time.Millisecond
+	}
+}
+
+// Publish appends a staged WAL entry to the repository index using CAS. It
+// returns *RefConflict if an expected old ref value is stale, which is the
+// loser's outcome when two pushes race on the same ref. It is idempotent per
+// entry id: a retry after a lost acknowledgement reports Duplicate.
+func Publish(ctx context.Context, st storage.Store, e *wal.Entry, opt Options) (*Result, error) {
+	opt.defaults()
+	key := wal.IndexKey(e.Repo)
+	var lastErr error
+	for attempt := 1; attempt <= opt.MaxAttempts; attempt++ {
+		cur, ver, err := Load(ctx, st, e.Repo)
+		if err != nil {
+			if !retryable(err) {
+				return nil, err
+			}
+			lastErr = err
+			if err := backoff(ctx, opt, attempt); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if seq, dup := cur.hasID(e.ID); dup {
+			return &Result{Seq: seq, Duplicate: true, Attempts: attempt, Index: cur, Version: ver}, nil
+		}
+		if err := cur.CheckRefs(e.RefUpdates); err != nil {
+			return nil, err
+		}
+		next := cur.clone()
+		next.LastSeq++
+		next.Entries = append(next.Entries, Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID)})
+		for _, u := range e.RefUpdates {
+			if wal.IsZero(u.New) {
+				delete(next.Refs, u.Ref)
+			} else {
+				next.Refs[u.Ref] = u.New
+			}
+		}
+		next.RecentIDs = append(next.RecentIDs, e.ID)
+		if n := len(next.RecentIDs); n > maxRecentID {
+			next.RecentIDs = next.RecentIDs[n-maxRecentID:]
+		}
+		next.UpdatedAt = time.Now().UTC()
+		next.UpdatedBy = opt.Node
+		b, err := json.Marshal(next)
+		if err != nil {
+			return nil, err
+		}
+		nv, err := st.PutIf(ctx, key, b, ver)
+		if err == nil {
+			return &Result{Seq: next.LastSeq, Attempts: attempt, Index: next, Version: nv}, nil
+		}
+		if !errors.Is(err, storage.ErrPreconditionFailed) && !retryable(err) {
+			return nil, err
+		}
+		lastErr = err
+		if err := backoff(ctx, opt, attempt); err != nil {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("%w (last error: %v)", ErrTooManyRetries, lastErr)
+}
+
+func retryable(err error) bool {
+	return errors.Is(err, storage.ErrUnavailable) || errors.Is(err, storage.ErrInjected)
+}
+
+func backoff(ctx context.Context, o Options, attempt int) error {
+	d := o.BaseBackoff << min(attempt-1, 10)
+	if d > o.MaxBackoff {
+		d = o.MaxBackoff
+	}
+	d = d/2 + time.Duration(rand.Int63n(int64(d/2)+1))
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

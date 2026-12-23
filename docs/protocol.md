@@ -4,7 +4,7 @@
 
 ```
 repos/<repo>/index.json                 CAS-published index (the only mutable key)
-repos/<repo>/wal/<seq:020d>-<id>.wal    immutable WAL entry (JSON header + pack reference)
+repos/<repo>/wal/<id>.wal               immutable WAL entry (JSON header + pack reference)
 repos/<repo>/packs/<sha256>.pack        immutable packfile data
 repos/<repo>/snapshots/<seq:020d>-<sha256>.snap   compacted snapshot (pack + refs)
 nodes/<node>.json                       optional node registration (advisory)
@@ -30,7 +30,7 @@ Every key except `index.json` is write-once. Keys derive from content or from a 
 }
 ```
 
-Ordering: `seq` is assigned at publication time, as `index.last_seq + 1`. An entry object may be uploaded with a provisional seq; the index pointer carries the authoritative seq, and the entry's `id` is what ties them. Entries are applied in index order only.
+Ordering: entries carry no sequence number. The sequence is assigned by the index at publication (`last_seq + 1`), so an entry object can be staged before its position is known. Entries are applied in index order only. The `checksum` is the sha256 of the canonical JSON with the checksum field blanked.
 
 ## Index
 
@@ -42,6 +42,7 @@ Ordering: `seq` is assigned at publication time, as `index.last_seq + 1`. An ent
   "snapshot": {"seq": 30, "key": "repos/.../snapshots/...", "sha256": "..."},
   "entries": [{"seq": 31, "id": "...", "key": "repos/.../wal/...", "sha256": "..."}],
   "refs": {"refs/heads/main": "<sha>"},
+  "recent_ids": ["last 256 published entry ids, for dedup after compaction"],
   "updated_at": "RFC3339",
   "updated_by": "node-a"
 }
