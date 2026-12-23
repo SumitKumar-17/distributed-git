@@ -6,7 +6,7 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M1 `storage`: Store interface, memory + filesystem backends with CAS, fault wrapper
 - [x] M2 `wal` + `index`: entry format, publish algorithm, idempotency
 - [x] M3 `git` + `refs`: git wrapper, CAS-validated ref transactions, concurrent push tests
-- [x] M4 `materializer`: rebuild a repo from snapshot + WAL, integrity check
+- [x] M4 `materializer`: rebuild a repo by replaying index pointers, integrity check
 - [~] M5 Smart HTTP on storage node works with stock git (clone, fetch, push). Routing gateway proxy pending
 - [x] M6 `replication`: replica state, catch-up, UDP gossip, freshness
 - [x] M7 `compaction`: geometric range merging recorded in the log, frontier, GC, crash safety
@@ -19,4 +19,11 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 
 ## Known gaps
 
-Updated as we go. Nothing is implemented yet beyond docs.
+- Group commit (D6) is not implemented: one index CAS per push.
+- Opt-in stale reads (D8) are not implemented: an unreachable object store fails reads closed.
+- Local reference transaction around the index CAS (D14) is planned. Validation uses `index.refs` today.
+- Replicas verify local state only when they do work; a repository corrupted at the current index version is served until the next publication or an explicit rebuild.
+- A git client retry after a lost acknowledgement is recognized by ref value (`node.Push`), not by entry id, and that path has no dedicated test.
+- The compaction tests run at a single size tier (test packs are below the default tier base), so multi-tier cascading is untested.
+- `Collect` needs a retention window longer than stage-to-publish latency; no floor is enforced.
+- The dedicated fault-injection suite (M9) is not written: `tests/fault-injection` and `tests/concurrency` hold no tests.

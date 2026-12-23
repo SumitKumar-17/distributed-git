@@ -72,7 +72,7 @@ Garbage collection deletes entries and packs not referenced by the index only af
 5. `PutIf` with the ETag. On precondition failure go to 3 (bounded retries, jittered backoff).
 6. Ack client only after step 5 succeeds. Then apply locally and gossip.
 
-Recovery: crash before 5 leaves unpublished garbage. Crash after 5 and before ack: the client retries with the same `id`; step 4 detects the id already in the index and returns success without re-applying.
+Recovery: crash before 5 leaves unpublished garbage. Crash after 5 and before ack: a caller that retries with the same entry `id` (as `refs.Manager` and `index.Publish` callers can) gets a `Duplicate` result, because step 3 finds the id in the index (or in `recent_ids` after compaction, with sequence 0) and returns success without re-applying. A Git client cannot supply an id: `node.Push` generates a fresh `push-<random>` id per request, so a client retry after a lost acknowledgement is recognized only by `alreadyApplied` in `node.Push`, which accepts the retry when the conflicting ref already holds the value the push wanted. That path is not covered by a dedicated test yet.
 
 ## Replica state
 
