@@ -17,13 +17,14 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M12 Research website (dashboard/)
 - [x] M13 Blog posts in docs/blog/
 
-## Known gaps
+## Known gaps and open findings (from the final agent reports)
 
-- Group commit (D6) is not implemented: one index CAS per push.
-- Opt-in stale reads (D8) are not implemented: an unreachable object store fails reads closed.
-- Local reference transaction around the index CAS (D14) is planned. Validation uses `index.refs` today.
-- Replicas verify local state only when they do work; a repository corrupted at the current index version is served until the next publication or an explicit rebuild.
-- A git client retry after a lost acknowledgement is recognized by ref value (`node.Push`), not by entry id, and that path has no dedicated test.
-- The compaction tests run at a single size tier (test packs are below the default tier base), so multi-tier cascading is untested.
-- `Collect` needs a retention window longer than stage-to-publish latency; no floor is enforced.
-- The dedicated fault-injection suite (M9) is not written: `tests/fault-injection` and `tests/concurrency` hold no tests.
+Unresolved, to be triaged next:
+
+1. **Empty reads after local disk faults (chaos finding 1).** With wipe, evict or scrub in the fault mix, a node can answer a read with all refs absent after acknowledged pushes. `node.Fresh` trusts the index 304 and `Repo.Refs` returns no refs without an error when the local repo is half removed. Fix direction: treat a missing or empty repo whose applied state claims a nonzero sequence as damaged and rebuild before serving. See `docs/chaos-testing.md`.
+2. **Pushes rejected with the correct old value under the full fault mix (chaos finding 2).** "ref changed or is locked" at ref-transaction prepare while the index held the pusher's old value. Cause not pinned; probably related to 1 (local repo state under concurrent wipe or rebuild).
+3. **Compaction tier rule growth (simulator observation).** The simulator's re-implementation of the tier rule left the index growing about linearly when pack sizes vary; the D15 `size(prev) < 2 * size(next)` rule stayed under 10 pointers. Not yet confirmed against `internal/compaction`.
+4. **Benchmarks are contended exploratory runs** (load 10 to 14 on 4 cores). The group commit ablation and a meaningful replica scaling run did not complete. Group commit evidence so far is the unit test in `internal/refs`.
+5. **Not verified against live nodes:** the website's kill, wipe and rebuild actions.
+6. **Paper:** evaluation tables are TODO; link formal and chaos docs.
+7. Pushes buffer in memory; gateway has no push limit; HEAD fixed to `refs/heads/main`; no authentication; reads fail closed during a store outage; retention of `Collect` not enforced.
