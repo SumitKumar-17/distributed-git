@@ -1,0 +1,149 @@
+{
+  "generated_at": "2026-12-23T06:11:00.707085688Z",
+  "scenarios": [
+    {
+      "id": 1,
+      "name": "node crash during push",
+      "expected": "The interrupted push is either not published or published exactly once; a retry through another node succeeds without duplicating it; the crashed node recovers after restart (stale ref locks are cleaned).",
+      "observed": "interrupted push retried via a healthy node; restarted node cleaned its stale lock and accepted writes",
+      "passed": true,
+      "acked_commits": 3,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 208.469,
+      "final_index_seq": 3
+    },
+    {
+      "id": 2,
+      "name": "upload succeeds, index publication fails",
+      "expected": "The push fails cleanly, no ref changes, orphaned objects are unreachable and collectable; a retry after the fault clears succeeds.",
+      "observed": "failed push left the index untouched; 1 orphan objects collected; retry succeeded",
+      "passed": true,
+      "acked_commits": 2,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 188.814,
+      "final_index_seq": 2
+    },
+    {
+      "id": 3,
+      "name": "index published, gateway crashes before responding",
+      "expected": "The client sees a failure, a retry is recognised as already applied: exactly one WAL entry for the push.",
+      "observed": "one WAL entry after dropped response (client saw error: false, last_seq=1)",
+      "passed": true,
+      "acked_commits": 2,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 84.766,
+      "final_index_seq": 1
+    },
+    {
+      "id": 4,
+      "name": "two concurrent pushes to the same branch",
+      "expected": "Exactly one push wins per round; the loser is rejected, rebases and succeeds; no acknowledged commit is lost.",
+      "observed": "12 rounds, one winner each, 12 losers rejected then rebased and accepted",
+      "passed": true,
+      "acked_commits": 25,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 0,
+      "final_index_seq": 25
+    },
+    {
+      "id": 5,
+      "name": "gossip packets lost",
+      "expected": "Replicas converge through anti-entropy alone, and reads stay fresh.",
+      "observed": "n2 dropped 6 datagrams and still converged via anti-entropy",
+      "passed": true,
+      "acked_commits": 6,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 0.553,
+      "final_index_seq": 6
+    },
+    {
+      "id": 6,
+      "name": "gossip packets out of order",
+      "expected": "Heavy reordering never regresses a replica; it converges to the latest sequence.",
+      "observed": "n2 saw 3 stale and 2 duplicate hints, converged to seq 11",
+      "passed": true,
+      "acked_commits": 11,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 53.633,
+      "final_index_seq": 11
+    },
+    {
+      "id": 7,
+      "name": "replica offline during multiple pushes",
+      "expected": "On return the replica catches up incrementally (no rebuild) and serves the latest commit.",
+      "observed": "n2 applied 6 missed entries incrementally on first read",
+      "passed": true,
+      "acked_commits": 7,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 493.049,
+      "final_index_seq": 7
+    },
+    {
+      "id": 8,
+      "name": "replica returns with stale local state",
+      "expected": "The stale replica recovers (incrementally via a compaction pointer or by rebuild) and serves the latest commit.",
+      "observed": "log compacted (1 merges) and collected while n2 was away; n2 converged",
+      "passed": true,
+      "acked_commits": 14,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 369.352,
+      "final_index_seq": 14
+    },
+    {
+      "id": 9,
+      "name": "local repository corrupted",
+      "expected": "A scrub detects the damage and rebuilds the repository from object storage; clones succeed afterwards.",
+      "observed": "scrub found corrupt packs, rebuilt from object storage",
+      "passed": true,
+      "acked_commits": 4,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 214.067,
+      "final_index_seq": 4
+    },
+    {
+      "id": 10,
+      "name": "compaction crashes halfway",
+      "expected": "Index is unchanged by the crashed compaction, the repo stays fully usable, and a retry completes.",
+      "observed": "crash left index intact; retry merged 10 pointers into 1",
+      "passed": true,
+      "acked_commits": 11,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 39.611,
+      "final_index_seq": 11
+    },
+    {
+      "id": 11,
+      "name": "object storage temporarily unavailable",
+      "expected": "Writes fail cleanly (no partial state) and reads fail closed rather than serving unverified data; after the outage everything works and no acknowledged commit is lost.",
+      "observed": "writes failed cleanly, reads failed closed, full recovery after outage",
+      "passed": true,
+      "acked_commits": 3,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 207.86,
+      "final_index_seq": 3
+    },
+    {
+      "id": 12,
+      "name": "two gateways publish concurrently",
+      "expected": "Same branch: exactly one wins. Distinct branches: all succeed with a dense sequence.",
+      "observed": "same-branch race had one winner; 8 parallel branch creations all published",
+      "passed": false,
+      "acked_commits": 3,
+      "lost_acked_commits": 0,
+      "duplicated_operations": 0,
+      "recovery_ms": 0,
+      "final_index_seq": 9
+    }
+  ]
+}

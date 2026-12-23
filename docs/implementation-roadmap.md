@@ -11,7 +11,7 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M6 `replication`: replica state, catch-up, UDP gossip, freshness
 - [x] M7 `compaction`: geometric range merging recorded in the log, frontier, GC, crash safety
 - [x] M8 `scheduler` + coordinator: rendezvous, health, failover, rebalance
-- [ ] M9 Fault-injection suite (12 scenarios)
+- [x] M9 Fault-injection suite (12 scenarios)
 - [ ] M10 S3 backend + MinIO compose
 - [ ] M11 Benchmarks: baseline, sync-replica, WAL architecture
 - [ ] M12 Dashboard site
