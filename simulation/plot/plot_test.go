@@ -25,7 +25,7 @@ func TestSVGWellFormedAndLabelled(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if strings.ContainsAny(s, "–—") {
+	if strings.ContainsAny(s, "\u2013\u2014") {
 		t.Fatal("dash characters present")
 	}
 }
