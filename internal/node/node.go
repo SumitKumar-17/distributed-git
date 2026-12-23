@@ -41,10 +41,11 @@ type Node struct {
 	Stats   Stats
 	log     *slog.Logger
 
-	hintCtx context.Context
-	gossip  *replication.Gossiper
-	pending sync.Map // repo -> struct{}: coalesces concurrent hint-triggered syncs
-	known   sync.Map // repo -> struct{}: repos materialized here
+	inflight atomic.Int64 // pushes between ref-transaction prepare and commit/abort
+	hintCtx  context.Context
+	gossip   *replication.Gossiper
+	pending  sync.Map // repo -> struct{}: coalesces concurrent hint-triggered syncs
+	known    sync.Map // repo -> struct{}: repos materialized here
 
 	mu       sync.Mutex
 	disabled bool // simulated failure: reject all requests (used by test harness)
@@ -56,7 +57,7 @@ type Stats struct {
 	HintsActed, AntiEntropyRuns                                        atomic.Int64
 	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh atomic.Int64
 	PushNanos, SyncNanos                                               atomic.Int64
-	Compactions, CompactionErrors, CompactNanos                        atomic.Int64
+	Compactions, CompactionErrors, CompactNanos, ScrubRepairs          atomic.Int64
 }
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,3}$`)
@@ -168,7 +169,17 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 	for i, c := range cmds {
 		changes[i] = git.RefChange{Ref: c.Ref, Old: c.Old, New: c.New}
 	}
-	txn, err := lr.BeginRefTxn(ctx, changes)
+	// The git helper process outlives request cancellation so that Abort can
+	// always release the locks.
+	n.inflight.Add(1)
+	defer n.inflight.Add(-1)
+	txn, err := lr.BeginRefTxn(context.WithoutCancel(ctx), changes)
+	if err != nil && n.inflight.Load() == 1 && lr.RemoveStaleRefLocks() > 0 {
+		// This is the only push in flight on this node, so a leftover lock file is residue
+		// of a crashed process. Remove it and try once more.
+		n.log.Warn("removed stale ref locks", "repo", repo)
+		txn, err = lr.BeginRefTxn(context.WithoutCancel(ctx), changes)
+	}
 	if err != nil {
 		n.Stats.PushConflicts.Add(1)
 		for _, c := range cmds {

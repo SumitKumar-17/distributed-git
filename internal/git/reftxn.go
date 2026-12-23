@@ -6,7 +6,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -106,4 +109,19 @@ func (t *RefTxn) Abort() error {
 		return nil
 	}
 	return t.finish("abort")
+}
+
+// RemoveStaleRefLocks deletes leftover *.lock files under refs/. Only call it
+// when no transaction can be in flight on this repository.
+func (r *Repo) RemoveStaleRefLocks() int {
+	n := 0
+	filepath.WalkDir(filepath.Join(r.Dir, "refs"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".lock") {
+			if os.Remove(p) == nil {
+				n++
+			}
+		}
+		return nil
+	})
+	return n
 }

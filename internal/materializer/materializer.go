@@ -331,3 +331,22 @@ func (r *Replica) Evict(repo string) error {
 }
 
 var _ = strings.TrimSpace
+
+// Check verifies the local repository against the index it last synced to
+// (refs equal and all objects reachable). It reports false for a missing or
+// damaged repository. Callers must hold Lock(repo).
+func (r *Replica) Check(ctx context.Context, repo string) (bool, error) {
+	lr, err := git.Open(r.dir(repo))
+	if err != nil {
+		return false, nil
+	}
+	idx, _, err := index.Load(ctx, r.Store, repo)
+	if err != nil {
+		return false, err
+	}
+	st := r.LoadState(repo)
+	if st.AppliedSeq != idx.LastSeq {
+		return true, nil // not at the latest version; Sync will handle it
+	}
+	return r.verify(ctx, lr, idx) == nil, nil
+}

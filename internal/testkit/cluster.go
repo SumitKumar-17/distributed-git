@@ -26,6 +26,8 @@ var Quiet = func() *slog.Logger {
 }()
 
 type Cluster struct {
+	// Tune, if set, adjusts every node's config before it is created.
+	Tune  func(*node.Config)
 	t     *testing.T
 	Store storage.Store
 	Nodes map[string]*node.Node
@@ -41,7 +43,11 @@ func NewCluster(t *testing.T, st storage.Store, names ...string) *Cluster {
 }
 
 func (c *Cluster) AddNode(name string) *node.Node {
-	n, err := node.New(node.Config{Name: name, Store: c.Store, DataDir: c.t.TempDir(), Log: Quiet})
+	cfg := node.Config{Name: name, Store: c.Store, DataDir: c.t.TempDir(), Log: Quiet}
+	if c.Tune != nil {
+		c.Tune(&cfg)
+	}
+	n, err := node.New(cfg)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -115,4 +121,13 @@ func (c *Cluster) WaitSeq(name, repo string, seq uint64, d time.Duration) bool {
 		time.Sleep(5 * time.Millisecond)
 	}
 	return false
+}
+
+// NewClusterTuned is NewCluster with a per-node config hook applied first.
+func NewClusterTuned(t *testing.T, st storage.Store, tune func(*node.Config), names ...string) *Cluster {
+	c := &Cluster{t: t, Store: st, Nodes: map[string]*node.Node{}, Srv: map[string]*httptest.Server{}, Tune: tune}
+	for _, nm := range names {
+		c.AddNode(nm)
+	}
+	return c
 }

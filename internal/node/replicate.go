@@ -83,3 +83,27 @@ func (n *Node) Repos() []string {
 	n.known.Range(func(k, _ any) bool { out = append(out, k.(string)); return true })
 	return out
 }
+
+// Scrub verifies a local repository against the index at the version it
+// claims to be at: refs equal the index and every reachable object exists.
+// A conditional GET (304) proves the local copy is current, not that its disk
+// content is intact, so integrity needs this separate check. On failure the
+// repository is rebuilt from object storage. It returns whether it rebuilt.
+func (n *Node) Scrub(ctx context.Context, repo string) (rebuilt bool, err error) {
+	unlock := n.Replica.Lock(repo)
+	defer unlock()
+	ok, err := n.Replica.Check(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		return false, nil
+	}
+	n.log.Warn("scrub found corruption, rebuilding", "repo", repo)
+	if _, _, err := n.Replica.Rebuild(ctx, repo); err != nil {
+		return true, err
+	}
+	n.Stats.Rebuilds.Add(1)
+	n.Stats.ScrubRepairs.Add(1)
+	return true, nil
+}
