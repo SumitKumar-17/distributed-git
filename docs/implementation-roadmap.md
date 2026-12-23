@@ -27,4 +27,5 @@ Unresolved, to be triaged next:
 4. **Benchmarks are contended exploratory runs** (load 10 to 14 on 4 cores). The group commit ablation and a meaningful replica scaling run did not complete. Group commit evidence so far is the unit test in `internal/refs`.
 5. **Not verified against live nodes:** the website's kill, wipe and rebuild actions.
 6. **Paper:** evaluation tables are TODO; link formal and chaos docs.
-7. Pushes buffer in memory; gateway has no push limit; HEAD fixed to `refs/heads/main`; no authentication; reads fail closed during a store outage; retention of `Collect` not enforced.
+7. **Probable `Collect` race (formal model, unconfirmed).** `Collect` deletes an entry it judged expired by key with no condition; if a client re-uploads the same deterministic entry id and pack after the scan listed it, the delete can remove the fresh objects and the client's CAS then publishes a pointer to a missing entry. The model trace is described in `docs/formal-verification.md`; the weak-spot configurations were never run. Mitigation direction: enforce a minimum retention, and re-check the index and entry age immediately before delete.
+8. Pushes buffer in memory; gateway has no push limit; HEAD fixed to `refs/heads/main`; no authentication; reads fail closed during a store outage; retention of `Collect` not enforced.
