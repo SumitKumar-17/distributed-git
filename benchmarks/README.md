@@ -1,0 +1,175 @@
+# Halyard benchmarks
+
+A reproducible benchmark suite that runs real `git` clients against three systems and writes machine readable JSON plus SVG charts. Every number in `results/` and in the charts comes from a run of this program on the machine recorded inside the result file. Nothing is typed in by hand.
+
+Interpretation, headline numbers and limitations are in [`docs/benchmarks.md`](../docs/benchmarks.md). This file is the reference for running the suite and reading the JSON.
+
+## Systems under test
+
+All three speak Git smart HTTP and are driven by the same `git` binary with the same client configuration (protocol v0, no auto gc, no user or system config, `http.postBuffer` raised so large pushes are not chunked).
+
+| id | What it is |
+|---|---|
+| `baseline` | One bare repo served straight by `git upload-pack` and `git receive-pack --stateless-rpc` behind a small HTTP server. No WAL, no replication. |
+| `sync-replica` | Our own minimal Spokes style design: 3 local bare repos. A push is applied to all replicas in parallel and acknowledged only when all (`-quorum all`, default) or a majority (`-quorum majority`) applied it. Pushes to one repository are serialized so replicas apply them in the same order. Reads are served by replica 0 (or `/r<i>/` in the scaling study). This is a model of the design, not GitHub's Spokes. |
+| `halyard` | `internal/node` with the WAL, index CAS and materializer on `storage.NewFS` in a temp directory. Wrapped by a counting `Store` (bytes and calls) and `storage.Faulty` (latency injection). |
+
+Variants whose id contains `sim` include **simulated latency**:
+
+- `sync-replica-sim<N>ms`: `N` ms one-way sleep before and after the operation on each remote replica (replica 0 is local).
+- `halyard-sim<N>ms`: `N` ms injected on every object store operation via `storage.Faulty` `Rule.Delay`.
+- `halyard-minio`: only when `DGIT_S3_ENDPOINT` is set and reachable. This is a real S3 compatible store, not simulated.
+
+Simulated numbers model a network or an object store. They are never measurements of one.
+
+## Workloads
+
+Defined in `cmd/bench/workloads.go`; sizes depend on `-profile quick|full` and are recorded in the result under `workloads[].params`. All content is generated from `-seed` (PCG streams derived per workload and repetition) and commits use fixed timestamps, so the source repositories are byte identical between runs.
+
+| name | What is measured |
+|---|---|
+| `small-repo` | 1 commit, 50 files of 1 KiB |
+| `medium-repo` | 1 commit of many 4 KiB text files |
+| `large-repo` | 1 commit of many 8 KiB text files |
+| `large-binary` | few large incompressible files |
+| `many-small-commits` | N one-file commits pushed one by one (per push latency) |
+| `concurrent-branches` | K clients push to K different branches of one repo at once |
+| `concurrent-clone` | K simultaneous bare clones of the medium repo |
+
+Per repetition every workload does: initial push (timed), single bare clone (timed, bytes of the clone give throughput), then F rounds of "push one small commit (timed), fetch it into the clone (timed)".
+
+## Scenarios (halyard focused)
+
+| key in JSON | What |
+|---|---|
+| `scenarios.wal_persistence` | `wal.Stage` (pack and entry upload) and `index.Publish` (index read plus CAS) timed separately at the storage layer, random payloads of three sizes, with and without simulated store latency |
+| `scenarios.replication_lag` | 3 gossip enabled nodes on one store: time from push ack at n1 to n2 and n3 having applied it. Also an anti-entropy only variant (no gossip) |
+| `scenarios.recovery` | delete the node's local repo, rebuild from object storage alone (`Replica.Rebuild`), for several history lengths. Sync-replica comparison: re-clone from a surviving replica |
+| `scenarios.compaction` | `compaction.Compactor.Compact` duration, merges, merged pack bytes, and restore time before and after compaction |
+| `scaling` (separate run) | the replica scaling study, see below |
+
+Object storage bandwidth is `runs[].reps[].object_store` (bytes up and down, call counts, CAS conflicts). Local disk I/O is in `resources`. Memory is `resources.peak_rss_mb` and `peak_heap_mb`.
+
+## Replica scaling study
+
+`make bench-scaling-quick` / `make bench-scaling` run `-experiment scaling` and write `scaling-<profile>-<timestamp>.json` and `charts/scaling-replicas.svg` (two panels: clones per minute and pushes per minute versus replicas).
+
+- Replica counts default to 1,2,4 (quick) and 1,2,3,4,6,8 (full), far below fleet sizes, because everything shares one 4 core host. The result records host CPU utilisation during each window (`cpu_util_clone_pct`, `cpu_util_push_pct`). Expect saturation, which flattens or reverses curves for reasons unrelated to the architecture.
+- Series: `halyard-sim-put<low>ms` and `halyard-sim-put<high>ms` (Faulty delay on `put` and `putif` only, SIMULATED), `halyard-minio` (real, only if `DGIT_S3_ENDPOINT`), `sync-replica`, optional `sync-replica-sim<N>ms`.
+- Each point builds a fresh cluster, seeds a small repo, makes every node hold it, then runs a clone phase and a push phase, each with a discarded warmup period followed by a measured window. Throughput counts operations that completed inside the window. Clone clients are spread round robin over the replicas; push clients push pre-built commit chains (built with `git fast-import`) to their own branches through round robin nodes, so the window contains only pushes.
+- A push is acknowledged after the index CAS, i.e. durable and linearizable. `cas_conflicts_per_push` is the number of rejected CAS attempts per push, each of which forces a retry in `index.Publish`.
+
+## Running
+
+```sh
+make bench-quick            # small sizes, 3 repetitions + 1 warmup, writes benchmarks/results/quick-<ts>.json
+make bench                  # full sizes, 7 repetitions + 1 warmup (long)
+make bench-scaling-quick    # replica scaling study, small
+make bench-scaling
+make bench-charts RESULT=benchmarks/results/quick-<ts>.json   # re-render charts
+```
+
+Exact commands behind the targets are in the Makefile (`go run ./benchmarks/cmd/bench ...`). Useful flags: `-seed`, `-reps`, `-warmup`, `-only a,b`, `-quorum majority`, `-replicas N`, `-sim-replica-latency 5ms,20ms`, `-sim-s3-latency 10ms,30ms`, `-drop-caches` (needs root), `-workdir DIR`, `-name`, `-skip-scenarios`.
+
+Optional MinIO run:
+
+```sh
+docker compose up -d minio
+export DGIT_S3_ENDPOINT=...   # plus the DGIT_S3_* variables read by storage.S3ConfigFromEnv
+make bench-quick
+```
+
+Requirements: `git`, Go, Linux (`/proc`, `/sys` are read for system info and I/O accounting). The default scratch directory is `benchmarks/.work` (git ignored). Use a real disk: on tmpfs the disk I/O numbers are meaningless, and the result records `workdir_filesystem` so this is visible.
+
+Before running, close other heavy processes. The result stores `loadavg_1m_at_start` and `loadavg_1m_at_end`; a load average above the core count means the numbers are contaminated by other work.
+
+## Methodology
+
+- **Real clients.** Load is generated by exec'ing `git` (push, clone, fetch). Client process start up is part of every latency and identical across systems.
+- **Fresh instance per repetition.** Each repetition builds a new server (empty object store, empty local repos). The client source repo is copied byte for byte.
+- **Interleaving.** Within a workload, repetitions are interleaved across systems and the order rotates every repetition, so slow drift of the shared machine does not systematically favour one system.
+- **Warmup.** `-warmup` (default 1) full repetitions are run first and discarded.
+- **Cache policy.** Default is warm OS page cache (documented in `config.cache_policy`). `-drop-caches` drops the page cache before every repetition when run as root; the result records whether it worked. Application level state is always cold (new server directories).
+- **Statistics.** Percentiles (p50/p95/p99) are computed over the samples within one repetition, then the per repetition values are summarised across repetitions: median, min, max, mean, sample stddev and, when at least 5 repetitions exist, a bootstrap 95% confidence interval of the median (1000 resamples, fixed seed). Charts draw the median as the bar and min to max as whiskers. With few samples per repetition p95 and p99 are close to the maximum.
+- **Seeds.** `-seed` (default 1) fixes all generated content and the bootstrap.
+- **Resources.** `resources` are deltas for the whole process tree of one repetition (in-process servers, git children, git clients): `/proc/self/io` for the Go process, `getrusage(RUSAGE_CHILDREN)` block counts and CPU for waited-for children, RSS and heap sampled every 20 ms. They cannot be attributed to server versus client.
+
+## Result JSON schema (`schema_version` 1)
+
+One file per run: `results/<name>-<UTC timestamp>.json`. Charts are written to `results/charts/` together with `index.json` (or `index-scaling.json`) listing them.
+
+```
+{
+  schema_version: 1,
+  name, started_at, finished_at,            // RFC 3339
+  meta: {
+    git_commit, git_dirty, git_dirty_paths[],
+    go_version, git_version,
+    cpu_model, cpu_cores, ram_total_mb, ram_available_mb_at_start,
+    loadavg_1m_at_start, loadavg_1m_at_end,
+    kernel, os, arch,
+    workdir_filesystem, workdir_device, disk_type, disk_model
+  },
+  config: {
+    profile, flags{name: value}, seed, repetitions, warmup_repetitions,
+    cache_policy, page_cache_dropped_between_reps,
+    sync_replica_quorum, sync_replica_count, client_git_protocol, minio_status,
+    systems[]: { id, kind, description, simulated, sim_latency_ms, backend }
+  },
+  workloads[]: { name, description, params{}, concurrency },
+  runs[]: {                                  // one per (workload, system)
+    workload, system, repetitions, failures, skipped?,
+    summary{ <metric>: Stat },
+    reps[]: {
+      index, wall_ms, initial_push_ms, push_ms[], incremental_push_ms[], fetch_ms[],
+      clone_ms[], clone_bytes, concurrent_clone_wall_ms, failures, stored_bytes_on_disk,
+      object_store?: { bytes_up, bytes_down, cas_conflicts, ops{} },
+      resources: { self_read_bytes, self_write_bytes, self_rchar, self_wchar,
+                   children_block_reads, children_block_writes, children_cpu_ms, self_cpu_ms,
+                   peak_rss_mb, peak_heap_mb, start_rss_mb, total_alloc_mb,
+                   disk_write_mb_est, disk_read_mb_est },
+      metrics{ <metric>: number }            // the per repetition scalars summarised above
+    }
+  },
+  scenarios: {
+    wal_persistence[], replication_lag[], recovery[]: ScenarioRun,
+    compaction: { status: "measured"|"skipped"|"failed", reason?, runs[]: ScenarioRun }
+  },
+  scaling?: {                                // only in -experiment scaling files
+    replica_counts[], window_warmup_seconds, window_seconds, push_clients,
+    clone_clients_per_replica, repo, caveat,
+    series[]: { system: SystemSpec,
+                points[]: { replicas, summary{metric: Stat}, reps[]{metric: number}, skipped? } }
+  },
+  notes[]
+}
+
+Stat        = { n, median, min, max, mean, stddev, ci95_lo?, ci95_hi? }
+ScenarioRun = { label, system, params{}, simulated, summary{metric: Stat}, reps[]{metric: number}, note }
+```
+
+### Metric keys
+
+Units are in the key: `_ms` milliseconds, `_mb` MiB (1048576 bytes), `_per_s`, `_per_min`, `_pct`.
+
+Workload `runs[].summary`: `push_p50_ms`, `push_p95_ms`, `push_p99_ms` (over the primary pushes of the workload: the single initial push, the N pushes of `many-small-commits`, all pushes of `concurrent-branches`), `initial_push_ms`, `inc_push_p50_ms`, `fetch_p50_ms`, `fetch_p95_ms`, `clone_ms`, `clone_mb_per_s`, `clone_size_mb`, `conc_clone_wall_ms`, `conc_clones_per_s`, `conc_clone_mb_per_s`, `conc_clone_p50_ms`, `conc_clone_p95_ms`, `push_throughput_per_s`, `concurrent_push_wall_ms`, `wall_ms`, `stored_mb`, `objstore_up_mb`, `objstore_down_mb`, `peak_rss_mb`, `peak_heap_mb`, `rss_growth_mb`, `disk_write_mb_est`, `disk_read_mb_est`, `children_cpu_ms`, `self_cpu_ms`.
+
+WAL persistence: `stage_*`, `publish_*`, `total_*` each with `_p50_ms`, `_p95_ms`, `_p99_ms`; `bytes_up_per_commit`, `bytes_down_per_commit`.
+
+Replication lag: `lag_p50_ms`, `lag_p95_ms`, `lag_p99_ms`, `lag_max_ms`, `timeouts`, `node_reported_lag_mean_ms`.
+
+Recovery: `rebuild_ms`, `first_clone_after_loss_ms`, `rebuild_objstore_down_mb`.
+
+Compaction: `compact_ms`, `merges`, `pointers_merged`, `merged_pack_mb`, `frontier_seq`, `entries_before`, `entries_after`, `restore_before_ms`, `restore_after_ms`, `restore_*_down_mb`, `compact_objstore_up_mb`, `compact_objstore_down_mb`.
+
+Scaling: `clones_per_min`, `pushes_per_min`, `clone_failures`, `push_failures`, `push_p50_ms`, `push_p95_ms`, `cas_conflicts`, `cas_conflicts_per_push`, `putif_calls`, `putif_attempts_per_push`, `cpu_util_clone_pct`, `cpu_util_push_pct`, `push_clients_exhausted_chain` (nonzero means a client ran out of pre-built commits and the push window is under-filled).
+
+## Layout
+
+```
+benchmarks/
+  cmd/bench/        the program (main.go flags, execute.go orchestration, systems.go the three systems,
+                    workloads.go, scenarios.go, scaling.go, charts.go, scalingchart.go, stats.go, sysinfo.go, gitx.go)
+  results/          result JSON (committed) and charts/ (generated from the JSON only)
+  .work/            scratch (ignored)
+```
