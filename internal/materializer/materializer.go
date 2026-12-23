@@ -46,6 +46,8 @@ type SyncResult struct {
 	Fresh    bool // 304: nothing to do
 	Rebuilt  bool
 	Duration time.Duration
+	// PublishedAt is when the index version we caught up to was written.
+	PublishedAt time.Time
 }
 
 var ErrCorrupt = errors.New("materializer: local repository does not match the index after rebuild")
@@ -161,7 +163,7 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver}); err != nil {
 		return nil, res, err
 	}
-	res.Seq, res.Duration = idx.LastSeq, time.Since(start)
+	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
 	return lr, res, nil
 }
 
@@ -212,7 +214,7 @@ func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ve
 	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver}); err != nil {
 		return nil, res, err
 	}
-	res.Seq, res.Duration = idx.LastSeq, time.Since(start)
+	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
 	r.Log.Info("repository materialized", "repo", repo, "seq", idx.LastSeq, "entries", res.Applied, "ms", res.Duration.Milliseconds())
 	return lr, res, nil
 }

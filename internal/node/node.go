@@ -20,6 +20,7 @@ import (
 	"github.com/SumitKumar-17/distributed-git/internal/index"
 	"github.com/SumitKumar-17/distributed-git/internal/materializer"
 	"github.com/SumitKumar-17/distributed-git/internal/refs"
+	"github.com/SumitKumar-17/distributed-git/internal/replication"
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
 	"github.com/SumitKumar-17/distributed-git/internal/wal"
 )
@@ -40,12 +41,19 @@ type Node struct {
 	Stats   Stats
 	log     *slog.Logger
 
+	hintCtx context.Context
+	gossip  *replication.Gossiper
+	pending sync.Map // repo -> struct{}: coalesces concurrent hint-triggered syncs
+	known   sync.Map // repo -> struct{}: repos materialized here
+
 	mu       sync.Mutex
 	disabled bool // simulated failure: reject all requests (used by test harness)
 }
 
 // Stats are process counters exposed in Prometheus text format.
 type Stats struct {
+	LagLastNanos, LagMaxNanos, LagSumNanos, LagCount                   atomic.Int64
+	HintsActed, AntiEntropyRuns                                        atomic.Int64
 	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh atomic.Int64
 	PushNanos, SyncNanos                                               atomic.Int64
 }
@@ -93,6 +101,10 @@ func (n *Node) Fresh(ctx context.Context, repo string) (*git.Repo, error) {
 	}
 	if res.Rebuilt {
 		n.Stats.Rebuilds.Add(1)
+	}
+	n.known.Store(repo, struct{}{})
+	if res.Applied > 0 && !res.PublishedAt.IsZero() {
+		n.recordLag(time.Since(res.PublishedAt))
 	}
 	return lr, nil
 }
@@ -168,6 +180,9 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 		}
 	} else {
 		res.Seq = r.Seq
+		if n.gossip != nil {
+			n.gossip.Broadcast(replication.Hint{Repo: repo, Seq: r.Seq, ETag: string(r.Version)})
+		}
 	}
 	// 4. Apply locally. Failure here does not undo the acknowledged push: the
 	// next Fresh() call repairs the replica from the log.

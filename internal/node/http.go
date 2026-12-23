@@ -165,4 +165,13 @@ func (n *Node) metrics(w http.ResponseWriter, _ *http.Request) {
 	c("sync_fresh_total", s.Fresh.Load())
 	c("rebuilds_total", s.Rebuilds.Load())
 	c("sync_nanoseconds_total", s.SyncNanos.Load())
+	c("hints_acted_total", s.HintsActed.Load())
+	c("anti_entropy_runs_total", s.AntiEntropyRuns.Load())
+	g := func(name string, v int64) {
+		fmt.Fprintf(w, "# TYPE dgit_%s gauge\ndgit_%s{node=%q} %d\n", name, name, n.Cfg.Name, v)
+	}
+	g("replication_lag_last_nanoseconds", s.LagLastNanos.Load())
+	g("replication_lag_max_nanoseconds", s.LagMaxNanos.Load())
+	g("replication_lag_sum_nanoseconds", s.LagSumNanos.Load())
+	g("replication_lag_count", s.LagCount.Load())
 }
