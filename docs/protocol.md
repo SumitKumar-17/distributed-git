@@ -19,8 +19,6 @@ Every key except `index.json` is write-once. Keys derive from content or from a 
   "version": 1,
   "repo": "org/repo",
   "id": "push-uuid-or-idempotency-key",
-  "seq": 42,
-  "parent_seq": 41,
   "created_at": "RFC3339",
   "node": "node-a",
   "kind": "push | compaction-marker",

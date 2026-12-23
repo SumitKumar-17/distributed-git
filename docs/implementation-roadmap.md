@@ -12,10 +12,10 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [ ] M7 `compaction`: snapshots, GC, crash safety
 - [ ] M8 `scheduler` + coordinator: rendezvous, health, failover, rebalance
 - [ ] M9 Fault-injection suite (12 scenarios)
-- [x] M10 S3 backend + MinIO compose
-- [x] M11 Benchmarks: baseline, sync-replica, WAL architecture
-- [x] M12 Dashboard site
-- [x] M13 Blog-style write-ups in `docs/blog/`
+- [ ] M10 S3 backend + MinIO compose
+- [ ] M11 Benchmarks: baseline, sync-replica, WAL architecture
+- [ ] M12 Dashboard site
+- [ ] M13 Blog-style write-ups in `docs/blog/`
 
 ## Known gaps
 
