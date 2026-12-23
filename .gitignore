@@ -1,0 +1,7 @@
+bin/
+*.test
+/tmp/
+node_modules/
+.next/
+benchmarks/results/*.tmp
+.DS_Store
