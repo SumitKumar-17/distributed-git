@@ -73,6 +73,7 @@ func main() {
 		chartsOut  = flag.String("charts-out", "", "chart directory (default <out>/charts)")
 		experiment = flag.String("experiment", "workloads", "workloads (the matrix and scenarios) or scaling (replica scaling study)")
 		scaleReps  = flag.String("scale-replicas", "", "scaling: replica counts (default quick 1,2,4; full 1,2,3,4,6,8)")
+		gcWriters  = flag.String("gc-writers", "", "groupcommit: concurrent writer counts (default 1,4,16,64)")
 		scaleLow   = flag.Duration("scale-put-low", 5*time.Millisecond, "scaling: SIMULATED low PUT latency model")
 		scaleHigh  = flag.Duration("scale-put-high", 40*time.Millisecond, "scaling: SIMULATED high PUT latency model")
 		scaleSync  = flag.Duration("scale-sync-latency", 0, "scaling: optional SIMULATED one-way replica latency for an extra sync-replica series")
@@ -100,8 +101,8 @@ func main() {
 	}
 	if *name == "" {
 		*name = *profile
-		if *experiment == "scaling" {
-			*name = "scaling-" + *profile
+		if *experiment == "scaling" || *experiment == "groupcommit" {
+			*name = *experiment + "-" + *profile
 		}
 	}
 	root, _ := os.Getwd()
@@ -126,6 +127,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "sim-s3-latency:", err)
 		os.Exit(2)
+	}
+	if *experiment == "groupcommit" {
+		runGroupCommitMain(c, *name, *out, *chartsOut, *scaleLow, *scaleHigh, *scaleWin, *scaleWarm, *gcWriters)
+		return
+	}
+	if *experiment == "groupcommit" {
+		runGroupCommitMain(c, *name, *out, *chartsOut, *scaleLow, *scaleHigh, *scaleWin, *scaleWarm, *gcWriters)
+		return
 	}
 	if *experiment == "scaling" {
 		runScalingMain(c, *name, *out, *chartsOut, *scaleReps, *scaleLow, *scaleHigh, *scaleSync, *scaleWin, *scaleWarm)
@@ -173,6 +182,41 @@ func runScalingMain(c *runCfg, name, out, chartsOut, reps string, low, high, syn
 	sc := scaleCfg{replicas: rc, putLow: low, putHigh: high, syncLatency: syncLat, warm: warm, window: win, pushClients: map[bool]int{true: 6, false: 8}[q],
 		clonePerRep: map[bool]int{true: 2, false: 3}[q], chain: 400}
 	res, err := runScaling(c, sc, name)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bench:", err)
+		os.Exit(1)
+	}
+	res.Config.Flags = map[string]string{}
+	flag.VisitAll(func(f *flag.Flag) { res.Config.Flags[f.Name] = f.Value.String() })
+	os.MkdirAll(out, 0o755)
+	path := filepath.Join(out, fmt.Sprintf("%s-%s.json", name, time.Now().UTC().Format("20060102T150405Z")))
+	b, _ := json.MarshalIndent(res, "", "  ")
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	logf("wrote %s", path)
+	if err := renderFromFile(path, chartsOut); err != nil {
+		fmt.Fprintln(os.Stderr, "charts:", err)
+		os.Exit(1)
+	}
+}
+
+func runGroupCommitMain(c *runCfg, name, out, chartsOut string, low, high, win, warm time.Duration, writers string) {
+	q := c.profile == "quick"
+	if writers == "" {
+		writers = "1,4,16,64"
+	}
+	ws, err := parseInts(writers)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if win == 0 {
+		win = map[bool]time.Duration{true: 4 * time.Second, false: 10 * time.Second}[q]
+	}
+	sc := scaleCfg{putLow: low, putHigh: high, warm: warm, window: win, chain: 150}
+	res, err := runGroupCommit(c, sc, ws, name)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bench:", err)
 		os.Exit(1)

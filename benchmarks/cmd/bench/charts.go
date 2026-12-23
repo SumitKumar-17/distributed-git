@@ -58,7 +58,12 @@ func renderFromFile(path, outDir string) error {
 		logf("rendered scaling chart into %s", outDir)
 		return os.WriteFile(filepath.Join(outDir, "index-scaling.json"), append(ib, '\n'), 0o644)
 	}
-	cs := buildCharts(&r)
+	var cs []*chart
+	if r.GroupCommit != nil {
+		cs = groupCommitCharts(&r)
+	} else {
+		cs = buildCharts(&r)
+	}
 	var idx []chartIndexEntry
 	for _, c := range cs {
 		cap := caption(&r, filepath.Base(path))

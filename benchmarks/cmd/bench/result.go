@@ -7,17 +7,18 @@ package main
 const schemaVersion = 1
 
 type Result struct {
-	SchemaVersion int        `json:"schema_version"`
-	Name          string     `json:"name"`
-	StartedAt     string     `json:"started_at"`
-	FinishedAt    string     `json:"finished_at"`
-	Meta          Meta       `json:"meta"`
-	Config        Config     `json:"config"`
-	Workloads     []Workload `json:"workloads"`
-	Runs          []Run      `json:"runs"`
-	Scenarios     Scenarios  `json:"scenarios"`
-	Scaling       *Scaling   `json:"scaling,omitempty"`
-	Notes         []string   `json:"notes"`
+	SchemaVersion int          `json:"schema_version"`
+	Name          string       `json:"name"`
+	StartedAt     string       `json:"started_at"`
+	FinishedAt    string       `json:"finished_at"`
+	Meta          Meta         `json:"meta"`
+	Config        Config       `json:"config"`
+	Workloads     []Workload   `json:"workloads"`
+	Runs          []Run        `json:"runs"`
+	Scenarios     Scenarios    `json:"scenarios"`
+	Scaling       *Scaling     `json:"scaling,omitempty"`
+	GroupCommit   *GroupCommit `json:"group_commit,omitempty"`
+	Notes         []string     `json:"notes"`
 }
 
 type Meta struct {
