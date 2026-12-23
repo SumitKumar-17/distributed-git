@@ -1,6 +1,6 @@
-# distributed-git
+# Halyard (distributed-git)
 
-A research implementation of a distributed Git storage engine: Git repositories whose source of truth is a write-ahead log in S3-compatible object storage, served by disposable local replicas. Inspired by the architecture described in "Git at any scale" (https://cursor.com/blog/git-at-any-scale). This is an independent study, not Cursor's code.
+**Halyard** is a research implementation of a distributed Git storage engine: Git repositories whose source of truth is a write-ahead log in S3-compatible object storage, served by disposable local replicas. Inspired by the architecture described in "Git at any scale" (https://cursor.com/blog/git-at-any-scale). This is an independent study, not Cursor's code.
 
 Status: early research. See `docs/implementation-roadmap.md` for what exists and what does not.
 
