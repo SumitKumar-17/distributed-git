@@ -1,6 +1,7 @@
 package integration
 
 import (
+	. "github.com/SumitKumar-17/distributed-git/internal/testkit"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -16,7 +17,7 @@ func gatewayFor(t *testing.T, c *Cluster) (*httptest.Server, *scheduler.Registry
 	for name, s := range c.Srv {
 		reg.Heartbeat(scheduler.NodeInfo{Name: name, HTTPAddr: s.URL})
 	}
-	gw := httptest.NewServer(gateway.New(reg, quiet))
+	gw := httptest.NewServer(gateway.New(reg, Quiet))
 	t.Cleanup(gw.Close)
 	return gw, reg
 }

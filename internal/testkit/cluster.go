@@ -1,6 +1,6 @@
-// Package integration drives real git clients against in-process storage
-// nodes that share one object store.
-package integration
+// Package testkit provides in-process clusters and real git clients for
+// integration, concurrency and fault-injection tests.
+package testkit
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
 )
 
-var quiet = func() *slog.Logger {
+var Quiet = func() *slog.Logger {
 	if os.Getenv("DGIT_TEST_LOG") != "" {
 		return slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
@@ -41,7 +41,7 @@ func NewCluster(t *testing.T, st storage.Store, names ...string) *Cluster {
 }
 
 func (c *Cluster) AddNode(name string) *node.Node {
-	n, err := node.New(node.Config{Name: name, Store: c.Store, DataDir: c.t.TempDir(), Log: quiet})
+	n, err := node.New(node.Config{Name: name, Store: c.Store, DataDir: c.t.TempDir(), Log: Quiet})
 	if err != nil {
 		c.t.Fatal(err)
 	}
