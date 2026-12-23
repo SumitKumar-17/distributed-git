@@ -5,3 +5,5 @@ node_modules/
 .next/
 benchmarks/results/*.tmp
 .DS_Store
+formal/tools/
+benchmarks/.work/
