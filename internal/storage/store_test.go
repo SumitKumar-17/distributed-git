@@ -77,3 +77,30 @@ func TestFSConformance(t *testing.T) {
 	}
 	conformance(t, s)
 }
+
+func TestFaulty(t *testing.T) {
+	ctx := context.Background()
+	f := NewFaulty(NewMemory())
+	conformance(t, f)
+
+	// After-fault: write lands, caller sees an error.
+	f.AddRule(Rule{Op: "putif", KeyContains: "idx", After: true, Times: 1})
+	if _, err := f.PutIf(ctx, "idx", []byte("1"), ""); !errors.Is(err, ErrInjected) {
+		t.Fatalf("want injected, got %v", err)
+	}
+	if d, _, err := f.Get(ctx, "idx"); err != nil || string(d) != "1" {
+		t.Fatalf("write should have landed: %q %v", d, err)
+	}
+	// Before-fault: write does not land.
+	f.AddRule(Rule{Op: "put", KeyContains: "blob", Times: 1})
+	if _, err := f.Put(ctx, "blob", []byte("x")); !errors.Is(err, ErrInjected) {
+		t.Fatal(err)
+	}
+	if _, _, err := f.Get(ctx, "blob"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("write must not have landed: %v", err)
+	}
+	f.SetDown(true)
+	if _, _, err := f.Get(ctx, "idx"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("want unavailable, got %v", err)
+	}
+}
