@@ -173,16 +173,40 @@ func (o *Options) defaults() {
 	}
 }
 
+// BatchResult is the outcome for one entry of a PublishBatch call.
+type BatchResult struct {
+	*Result
+	Err error
+}
+
 // Publish appends a staged WAL entry to the repository index using CAS. It
 // returns *RefConflict if an expected old ref value is stale, which is the
 // loser's outcome when two pushes race on the same ref. It is idempotent per
 // entry id: a retry after a lost acknowledgement reports Duplicate.
 func Publish(ctx context.Context, st storage.Store, e *wal.Entry, opt Options) (*Result, error) {
+	rs, err := PublishBatch(ctx, st, []*wal.Entry{e}, opt)
+	if err != nil {
+		return nil, err
+	}
+	return rs[0].Result, rs[0].Err
+}
+
+// PublishBatch appends several staged entries with a single CAS (group
+// commit). Entries are applied in order against the progressively updated
+// refs, so two entries in one batch that expect the same old ref value behave
+// exactly like two racing pushes: the first wins and the second gets a
+// *RefConflict. Entries are accepted or rejected individually; a non-nil
+// error return means the whole batch failed (outage, retries exhausted).
+func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, opt Options) ([]BatchResult, error) {
 	opt.defaults()
-	key := wal.IndexKey(e.Repo)
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	repo := entries[0].Repo
+	key := wal.IndexKey(repo)
 	var lastErr error
 	for attempt := 1; attempt <= opt.MaxAttempts; attempt++ {
-		cur, ver, err := Load(ctx, st, e.Repo)
+		cur, ver, err := Load(ctx, st, repo)
 		if err != nil {
 			if !retryable(err) {
 				return nil, err
@@ -193,29 +217,51 @@ func Publish(ctx context.Context, st storage.Store, e *wal.Entry, opt Options) (
 			}
 			continue
 		}
-		if seq, dup := cur.hasID(e.ID); dup {
-			return &Result{Seq: seq, Duplicate: true, Attempts: attempt, Index: cur, Version: ver}, nil
-		}
-		if err := cur.CheckRefs(e.RefUpdates); err != nil {
-			return nil, err
-		}
 		next := cur.clone()
-		next.LastSeq++
-		ptr := Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID), Kind: string(e.Kind)}
-		if e.Pack != nil {
-			ptr.Size = e.Pack.Size
-		}
-		next.Entries = append(next.Entries, ptr)
-		for _, u := range e.RefUpdates {
-			if wal.IsZero(u.New) {
-				delete(next.Refs, u.Ref)
-			} else {
-				next.Refs[u.Ref] = u.New
+		results := make([]BatchResult, len(entries))
+		accepted := 0
+		inBatch := map[string]uint64{}
+		for i, e := range entries {
+			if seq, dup := next.hasID(e.ID); dup {
+				results[i] = BatchResult{Result: &Result{Seq: seq, Duplicate: true, Attempts: attempt}}
+				continue
 			}
+			if seq, dup := inBatch[e.ID]; dup {
+				results[i] = BatchResult{Result: &Result{Seq: seq, Duplicate: true, Attempts: attempt}}
+				continue
+			}
+			if err := next.CheckRefs(e.RefUpdates); err != nil {
+				results[i] = BatchResult{Err: err}
+				continue
+			}
+			next.LastSeq++
+			ptr := Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID), Kind: string(e.Kind)}
+			if e.Pack != nil {
+				ptr.Size = e.Pack.Size
+			}
+			next.Entries = append(next.Entries, ptr)
+			for _, u := range e.RefUpdates {
+				if wal.IsZero(u.New) {
+					delete(next.Refs, u.Ref)
+				} else {
+					next.Refs[u.Ref] = u.New
+				}
+			}
+			next.RecentIDs = append(next.RecentIDs, e.ID)
+			inBatch[e.ID] = next.LastSeq
+			results[i] = BatchResult{Result: &Result{Seq: next.LastSeq, Attempts: attempt}}
+			accepted++
 		}
-		next.RecentIDs = append(next.RecentIDs, e.ID)
 		if n := len(next.RecentIDs); n > maxRecentID {
 			next.RecentIDs = next.RecentIDs[n-maxRecentID:]
+		}
+		if accepted == 0 {
+			for i := range results {
+				if results[i].Result != nil {
+					results[i].Index, results[i].Version = cur, ver
+				}
+			}
+			return results, nil // nothing to write: all duplicates or conflicts
 		}
 		next.UpdatedAt = time.Now().UTC()
 		next.UpdatedBy = opt.Node
@@ -225,7 +271,12 @@ func Publish(ctx context.Context, st storage.Store, e *wal.Entry, opt Options) (
 		}
 		nv, err := st.PutIf(ctx, key, b, ver)
 		if err == nil {
-			return &Result{Seq: next.LastSeq, Attempts: attempt, Index: next, Version: nv}, nil
+			for i := range results {
+				if results[i].Result != nil {
+					results[i].Index, results[i].Version = next, nv
+				}
+			}
+			return results, nil
 		}
 		if !errors.Is(err, storage.ErrPreconditionFailed) && !retryable(err) {
 			return nil, err

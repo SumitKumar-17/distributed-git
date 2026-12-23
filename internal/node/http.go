@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,8 +14,10 @@ import (
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
-// Handler serves Git smart HTTP (protocol v0/v1 only; a client that offers
-// v2 transparently falls back) plus /healthz and /metrics.
+// Handler serves Git smart HTTP plus /healthz and /metrics. Upload-pack
+// speaks protocol v0, v1 and v2 (the version a client requests in the
+// Git-Protocol header is passed to git through GIT_PROTOCOL); receive-pack is
+// always v0, as in git itself.
 func (n *Node) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -79,13 +82,19 @@ func (n *Node) advertise(w http.ResponseWriter, r *http.Request, repo string) {
 		n.fail(w, "freshness check failed", err)
 		return
 	}
-	body, err := lr.Advertise(r.Context(), svc)
+	proto := git.SanitizeProtocol(r.Header.Get("Git-Protocol"))
+	body, err := lr.AdvertiseProto(r.Context(), svc, proto)
 	if err != nil {
 		n.fail(w, "advertise failed", err)
 		return
 	}
 	noCache(w)
 	w.Header().Set("Content-Type", "application/x-"+svc+"-advertisement")
+	// Protocol v2 responses carry no "# service=" preamble (as in git-http-backend).
+	if svc == "git-upload-pack" && git.ProtocolVersion(proto) == 2 {
+		w.Write(body)
+		return
+	}
 	hdr := git.AppendPkt(nil, "# service="+svc+"\n")
 	hdr = git.AppendFlush(hdr)
 	w.Write(hdr)
@@ -119,23 +128,52 @@ func (n *Node) uploadPack(w http.ResponseWriter, r *http.Request, repo string) {
 	n.Stats.Fetches.Add(1)
 	noCache(w)
 	w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
-	if err := lr.ServeUploadPack(r.Context(), bytes.NewReader(in), w); err != nil {
+	// Every POST (each v2 command is its own request) passed Fresh above.
+	proto := git.SanitizeProtocol(r.Header.Get("Git-Protocol"))
+	if err := lr.ServeUploadPackProto(r.Context(), proto, bytes.NewReader(in), w); err != nil {
 		n.log.Warn("upload-pack", "repo", repo, "err", err)
 	}
 }
 
 func (n *Node) receivePack(w http.ResponseWriter, r *http.Request, repo string) {
-	in, err := body(r, n.Cfg.MaxPushBytes)
-	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	limit := n.Cfg.MaxPushBytes
+	if r.ContentLength > limit {
+		http.Error(w, "push too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	cmds, caps, pack, err := git.ParseReceivePack(in)
-	if err != nil || len(cmds) == 0 {
-		http.Error(w, "bad receive-pack request", http.StatusBadRequest)
+	var rd io.Reader = http.MaxBytesReader(w, r.Body, limit)
+	gzipped := r.Header.Get("Content-Encoding") == "gzip"
+	if gzipped {
+		gz, err := gzip.NewReader(rd)
+		if err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		defer gz.Close()
+		rd = gz
+	}
+	// The command list is parsed from the stream; the pack that follows is
+	// then read once, preallocated when the length is known, rather than
+	// buffered and copied again.
+	hdr, err := git.ReadReceivePackHeader(rd)
+	if err != nil || len(hdr.Commands) == 0 {
+		bodyError(w, err, "bad receive-pack request")
 		return
 	}
-	res, err := n.Push(r.Context(), repo, cmds, pack)
+	var pb bytes.Buffer
+	if !gzipped && r.ContentLength > 0 {
+		pb.Grow(int(r.ContentLength))
+	}
+	if _, err := pb.ReadFrom(rd); err != nil {
+		bodyError(w, err, "bad receive-pack request")
+		return
+	}
+	if len(hdr.PushOptions) > 0 {
+		// No hooks run on this server, so push options are accepted and ignored.
+		n.log.Info("push options ignored", "repo", repo, "options", hdr.PushOptions)
+	}
+	caps, cmds := hdr.Caps, hdr.Commands
+	res, err := n.Push(r.Context(), repo, cmds, pb.Bytes())
 	if err != nil {
 		n.fail(w, "push failed", err)
 		return
@@ -145,6 +183,16 @@ func (n *Node) receivePack(w http.ResponseWriter, r *http.Request, repo string) 
 	if git.HasCap(caps, "report-status") || git.HasCap(caps, "report-status-v2") {
 		w.Write(git.ReportStatus(cmds, res.Failed, res.UnpackErr, git.HasCap(caps, "side-band-64k")))
 	}
+}
+
+// bodyError maps a request-body read error to 413 (limit exceeded) or 400.
+func bodyError(w http.ResponseWriter, err error, msg string) {
+	var mb *http.MaxBytesError
+	if errors.As(err, &mb) {
+		http.Error(w, "push too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, msg, http.StatusBadRequest)
 }
 
 func (n *Node) fail(w http.ResponseWriter, msg string, err error) {
@@ -166,6 +214,8 @@ func (n *Node) metrics(w http.ResponseWriter, _ *http.Request) {
 	c("sync_fresh_total", s.Fresh.Load())
 	c("rebuilds_total", s.Rebuilds.Load())
 	c("sync_nanoseconds_total", s.SyncNanos.Load())
+	c("index_batches_total", n.Refs.Batches.Load())
+	c("index_batched_entries_total", n.Refs.BatchedEntries.Load())
 	c("hints_acted_total", s.HintsActed.Load())
 	c("anti_entropy_runs_total", s.AntiEntropyRuns.Load())
 	g := func(name string, v int64) {

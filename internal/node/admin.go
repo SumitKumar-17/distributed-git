@@ -41,7 +41,7 @@ func (n *Node) Status() Status {
 	st.Stats = map[string]any{
 		"pushes": s.Pushes.Load(), "push_conflicts": s.PushConflicts.Load(), "push_errors": s.PushErrors.Load(),
 		"fetches": s.Fetches.Load(), "syncs": s.Syncs.Load(), "sync_fresh": s.Fresh.Load(), "rebuilds": s.Rebuilds.Load(),
-		"evictions": s.Evictions.Load(), "scrub_repairs": s.ScrubRepairs.Load(), "compactions": s.Compactions.Load(), "compaction_errors": s.CompactionErrors.Load(), "compact_ns": s.CompactNanos.Load(),
+		"batches": n.Refs.Batches.Load(), "batched_entries": n.Refs.BatchedEntries.Load(), "evictions": s.Evictions.Load(), "scrub_repairs": s.ScrubRepairs.Load(), "compactions": s.Compactions.Load(), "compaction_errors": s.CompactionErrors.Load(), "compact_ns": s.CompactNanos.Load(),
 		"hints_acted": s.HintsActed.Load(), "anti_entropy_runs": s.AntiEntropyRuns.Load(),
 		"lag_last_ns": s.LagLastNanos.Load(), "lag_max_ns": s.LagMaxNanos.Load(), "lag_avg_ns": avg,
 	}

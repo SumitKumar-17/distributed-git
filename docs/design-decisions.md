@@ -24,7 +24,7 @@ Each WAL entry carries the ref updates as `(ref, old, new)` triples. The index C
 
 Replica apply is: download pack, `git index-pack`/unpack into the bare repo, apply ref updates with `git update-ref` using the recorded old values as a check. Apply is idempotent by sequence number; replicas persist `applied_seq` and the last index ETag.
 
-## D6. Batching
+## D6. Batching (implemented: group commit, see internal/refs and index.PublishBatch)
 
 A group-commit loop on each primary coalesces concurrent pushes to the same repo into a single WAL entry batch and one index CAS, when their ref updates do not conflict. Conflicting updates in a batch fail individually.
 

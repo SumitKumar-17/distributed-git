@@ -129,3 +129,39 @@ func TestOutageIsRetriedThenSurfaced(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestPublishBatchSemantics(t *testing.T) {
+	st, ctx := storage.NewMemory(), context.Background()
+	Publish(ctx, st, entry("seed", up("refs/heads/main", wal.ZeroSHA, "A")), Options{})
+	es := []*wal.Entry{
+		entry("b1", up("refs/heads/main", "A", "B")),           // wins
+		entry("b2", up("refs/heads/main", "A", "C")),           // same old value: conflicts with b1 in the same batch
+		entry("b3", up("refs/heads/dev", wal.ZeroSHA, "D")),    // independent
+		entry("seed", up("refs/heads/main", wal.ZeroSHA, "A")), // duplicate id
+	}
+	rs, err := PublishBatch(ctx, st, es, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rc *RefConflict
+	switch {
+	case rs[0].Err != nil || rs[0].Seq != 2:
+		t.Fatalf("b1: %+v", rs[0])
+	case !errors.As(rs[1].Err, &rc):
+		t.Fatalf("b2 should conflict, got %+v", rs[1])
+	case rs[2].Err != nil || rs[2].Seq != 3:
+		t.Fatalf("b3: %+v", rs[2])
+	case rs[3].Err != nil || !rs[3].Duplicate:
+		t.Fatalf("dup: %+v", rs[3])
+	}
+	idx, _, _ := Load(ctx, st, "o/r")
+	if idx.LastSeq != 3 || idx.Refs["refs/heads/main"] != "B" || idx.Refs["refs/heads/dev"] != "D" {
+		t.Fatalf("%+v", idx)
+	}
+	// All rejected: no write happens.
+	f := storage.NewFaulty(st)
+	rs, err = PublishBatch(ctx, f, []*wal.Entry{entry("x", up("refs/heads/main", "A", "Z"))}, Options{})
+	if err != nil || rs[0].Err == nil || f.Calls("putif") != 0 {
+		t.Fatalf("rejected batch must not write: %v %v calls=%d", rs[0].Err, err, f.Calls("putif"))
+	}
+}
