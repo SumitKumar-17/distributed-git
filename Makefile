@@ -35,3 +35,11 @@ bench-scaling-quick:
 # Re-render charts from a result file: make bench-charts RESULT=benchmarks/results/<file>.json
 bench-charts:
 	$(BENCH) -charts-from $(RESULT)
+
+.PHONY: bench-groupcommit bench-groupcommit-quick
+
+bench-groupcommit:
+	$(BENCH) -experiment groupcommit -profile full
+
+bench-groupcommit-quick:
+	$(BENCH) -experiment groupcommit -profile quick
