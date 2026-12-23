@@ -1,0 +1,48 @@
+# Guarantees, failure handling and known limitations
+
+This is the contract of the implementation as it exists in the repository, with the evidence for each claim. "Tested by" names automated tests; anything without one is called out as unverified.
+
+## Guarantees
+
+**G1. Durability before acknowledgement.** A push is acknowledged to the client only after its pack and WAL entry are persisted in the object store and the index CAS that references them succeeded (`internal/refs`, `internal/node.Push`). Tested by: `tests/fault-injection` scenarios 1, 2, 3, 11 (every acknowledged commit is present on a freshly materialized node).
+
+**G2. Linearizable reference updates per repository.** All publications go through compare-and-swap on one object, the repository index. For two pushes that expect the same old value of a ref, at most one is published; the other receives a stale-info rejection. Because a ref can legitimately return to an earlier value (A to B to A), the precise property is "no lost update": a publication succeeds only if the ref still has the value the pusher expected at the instant of the CAS. Tested by: `internal/index` same-branch race (50 rounds), `internal/refs` group commit race, scenarios 4 and 12.
+
+**G3. Idempotent publication.** An entry id is published at most once. A retry after a lost acknowledgement is recognised by id (index level) or by the requested ref values already holding (node level, because git clients cannot supply an id). Tested by: `TestDuplicateAfterLostAck`, scenario 3 (including libcurl's transparent POST retry).
+
+**G4. Fresh reads.** A node serves a read only after a conditional GET of the index: 304 means its applied state is current, 200 triggers catch-up first. If the object store cannot be reached the read fails closed. Tested by: `TestReadsAreFreshEvenWithoutGossip`, scenario 11.
+
+**G5. Gossip is only a hint.** Losing, duplicating or reordering datagrams changes latency, never state. Tested by: scenarios 5 and 6 and `internal/replication` tests.
+
+**G6. Nodes are disposable.** A node with an empty disk rebuilds any repository from the object store alone, verifies refs and connectivity against the index, and serves. Tested by: materializer tests, `TestKillNodeContinueOnOtherAndRebuild`, scenarios 7 to 9, idle eviction test.
+
+**G7. Compaction preserves state.** Geometric merging replaces adjacent pointers by one pointer whose pack and absolute ref state are equivalent to replaying the range; objects are deleted only after the index stopped referencing them and a retention window passed. Tested by: `internal/compaction` (race with pushes, crash before CAS, stale replica, ref create/delete), scenarios 8 and 10.
+
+## Failure handling matrix
+
+| Failure | Behaviour | Test |
+|---|---|---|
+| Node dies mid push | Client sees an error; the push is either unpublished or published exactly once; retry via another node succeeds; restarted node removes stale ref locks | S1 |
+| Pack and entry uploaded, index CAS fails | Push fails cleanly, index unchanged, orphans collected after retention | S2 |
+| Index published, response lost | Retry recognised as already applied, one WAL entry | S3 |
+| Concurrent same-branch pushes (same or different node or gateway) | One winner, losers rejected and can rebase | S4, S12 |
+| Gossip lost or reordered | Anti-entropy and read-time checks converge | S5, S6 |
+| Replica offline or stale (even past compaction and GC) | Incremental catch-up, or rebuild when needed entries are gone | S7, S8 |
+| Local repo corrupted | Scrub detects (refs and connectivity), rebuilds from the object store | S9 |
+| Compaction crashes | Index untouched; retry completes | S10 |
+| Object store outage | Writes fail cleanly with bounded retries; reads fail closed; full recovery after | S11 |
+
+Recovery times from the latest run are in `tests/fault-injection/results/latest.json`.
+
+## Known limitations
+
+- **No authentication or authorization.** A shared network is assumed. The admin API can kill nodes by design and must never be exposed outside a test environment.
+- **Reads fail closed during an object store outage.** The opt-in stale read mode (design D8) is not implemented.
+- **Compaction retention is not enforced.** `Collect(retention)` accepts any value. A retention shorter than the longest push can delete a staged but unpublished entry which would then be published pointing at a missing object. The default node retention is one hour; the formal model (`formal-verification.md`, if present) examines this weak spot.
+- **Late retry window.** Idempotency by entry id covers the last 256 publications after pointers are merged away. A retry arriving later than that is only caught by the ref-value check.
+- **Rebuilds are not coordinated with in-flight requests.** A repair rebuild (corruption, lost entries) can fail concurrent requests on that node; clients retry. Durability is not affected because publication happens before local apply.
+- **A 304 proves currency, not disk integrity.** Disk corruption is found by the periodic scrub (every 15 anti-entropy ticks by default) or on the next failed apply, not on every read.
+- **Protocol coverage.** Git smart HTTP v0/v1; protocol v2 and partial clone support are being added (`git-compatibility.md`). `HEAD` is fixed to `refs/heads/main`.
+- **Push size.** Pushes are buffered in memory up to `MaxPushBytes` (1 GiB by default).
+- **Single index object per repository.** Push rate for one repository is bounded by the CAS round trip; group commit amortizes it, but a single repo cannot scale writes beyond what one object's conditional write rate allows.
+- **Not a security or cost study.** S3 request costs and multi-region behaviour are out of scope.
