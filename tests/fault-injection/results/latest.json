@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T06:11:00.707085688Z",
+  "generated_at": "2026-12-23T06:14:06.779482311Z",
   "scenarios": [
     {
       "id": 1,
@@ -10,7 +10,7 @@
       "acked_commits": 3,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 208.469,
+      "recovery_ms": 1058.867,
       "final_index_seq": 3
     },
     {
@@ -22,7 +22,7 @@
       "acked_commits": 2,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 188.814,
+      "recovery_ms": 99.546,
       "final_index_seq": 2
     },
     {
@@ -34,7 +34,7 @@
       "acked_commits": 2,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 84.766,
+      "recovery_ms": 30.703,
       "final_index_seq": 1
     },
     {
@@ -58,19 +58,19 @@
       "acked_commits": 6,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 0.553,
+      "recovery_ms": 0.132,
       "final_index_seq": 6
     },
     {
       "id": 6,
       "name": "gossip packets out of order",
       "expected": "Heavy reordering never regresses a replica; it converges to the latest sequence.",
-      "observed": "n2 saw 3 stale and 2 duplicate hints, converged to seq 11",
+      "observed": "n2 saw 4 stale and 2 duplicate hints, converged to seq 11",
       "passed": true,
       "acked_commits": 11,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 53.633,
+      "recovery_ms": 40.804,
       "final_index_seq": 11
     },
     {
@@ -82,7 +82,7 @@
       "acked_commits": 7,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 493.049,
+      "recovery_ms": 124.415,
       "final_index_seq": 7
     },
     {
@@ -94,7 +94,7 @@
       "acked_commits": 14,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 369.352,
+      "recovery_ms": 88.796,
       "final_index_seq": 14
     },
     {
@@ -106,7 +106,7 @@
       "acked_commits": 4,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 214.067,
+      "recovery_ms": 78.983,
       "final_index_seq": 4
     },
     {
@@ -118,7 +118,7 @@
       "acked_commits": 11,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 39.611,
+      "recovery_ms": 12.381,
       "final_index_seq": 11
     },
     {
@@ -130,7 +130,7 @@
       "acked_commits": 3,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
-      "recovery_ms": 207.86,
+      "recovery_ms": 111.502,
       "final_index_seq": 3
     },
     {
@@ -138,12 +138,12 @@
       "name": "two gateways publish concurrently",
       "expected": "Same branch: exactly one wins. Distinct branches: all succeed with a dense sequence.",
       "observed": "same-branch race had one winner; 8 parallel branch creations all published",
-      "passed": false,
+      "passed": true,
       "acked_commits": 3,
       "lost_acked_commits": 0,
       "duplicated_operations": 0,
       "recovery_ms": 0,
-      "final_index_seq": 9
+      "final_index_seq": 10
     }
   ]
 }

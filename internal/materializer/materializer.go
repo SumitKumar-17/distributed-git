@@ -105,6 +105,17 @@ func (r *Replica) saveState(repo string, s State) error {
 // performed before serving any read: a 304 from the index costs one
 // conditional GET.
 func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult, error) {
+	return r.sync(ctx, repo, 0)
+}
+
+// maxSyncRetries bounds how often a failed apply or verification is retried
+// against a freshly read index before the replica is declared damaged.
+// Concurrent pushes on the same node briefly hold ref locks and commit their
+// local reference transaction after the index CAS, so a single failed
+// attempt is expected under load and is not evidence of corruption.
+const maxSyncRetries = 3
+
+func (r *Replica) sync(ctx context.Context, repo string, depth int) (*git.Repo, SyncResult, error) {
 	start := time.Now()
 	res := SyncResult{}
 	lr, err := git.Open(r.dir(repo))
@@ -149,6 +160,10 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 		if err := r.applyEntry(ctx, lr, repo, p); err != nil {
 			// The index we hold may be outdated (entries compacted and
 			// collected since we read it), so rebuild from a fresh read.
+			if depth < maxSyncRetries {
+				time.Sleep(time.Duration(15<<depth) * time.Millisecond)
+				return r.sync(ctx, repo, depth+1)
+			}
 			r.Log.Warn("apply failed, rebuilding", "repo", repo, "seq", p.Seq, "err", err)
 			return r.rebuildFresh(ctx, repo, start)
 		}
@@ -160,6 +175,10 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 		}
 	}
 	if err := r.verify(ctx, lr, idx); err != nil {
+		if depth < maxSyncRetries {
+			time.Sleep(time.Duration(15<<depth) * time.Millisecond)
+			return r.sync(ctx, repo, depth+1)
+		}
 		r.Log.Warn("verification failed, rebuilding", "repo", repo, "err", err)
 		return r.rebuildFresh(ctx, repo, start)
 	}
