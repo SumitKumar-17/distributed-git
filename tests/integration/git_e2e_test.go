@@ -2,8 +2,11 @@ package integration
 
 import (
 	. "github.com/SumitKumar-17/distributed-git/internal/testkit"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
@@ -87,5 +90,31 @@ func TestKillNodeContinueOnOtherAndRebuild(t *testing.T) {
 	}
 	if err := lr.Fsck(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMetricsExposeLatencyHistograms(t *testing.T) {
+	c := NewCluster(t, storage.NewMemory(), "n1")
+	w := t.TempDir()
+	MustGit(t, w, "init", "-q", "-b", "main")
+	MustGit(t, w, "remote", "add", "origin", c.URL("n1", "o/r"))
+	Commit(t, w, "a", "1")
+	MustGit(t, w, "push", "-q", "origin", "main")
+	resp, err := http.Get(c.Srv["n1"].URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	for _, want := range []string{
+		`dgit_push_duration_seconds_count{node="n1"} 1`,
+		`dgit_wal_persist_duration_seconds_count{node="n1"} 1`,
+		`dgit_index_publish_duration_seconds_count{node="n1"} 1`,
+		`dgit_pushes_total{node="n1"} 1`,
+		`le="+Inf"`,
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("metrics missing %q:\n%s", want, b)
+		}
 	}
 }

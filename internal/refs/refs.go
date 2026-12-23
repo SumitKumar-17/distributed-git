@@ -29,6 +29,9 @@ type Manager struct {
 	// batching while a previous CAS is in flight).
 	Window time.Duration
 
+	// OnStage and OnPublish observe durable-upload and CAS-publication latency.
+	OnStage, OnPublish func(time.Duration)
+
 	Batches, BatchedEntries atomic.Int64
 
 	mu       sync.Mutex
@@ -49,9 +52,17 @@ type Request struct {
 // expected-old value it returns *index.RefConflict and nothing is published
 // (the staged objects become garbage for the sweeper).
 func (m *Manager) Commit(ctx context.Context, r Request) (*index.Result, error) {
+	t0 := time.Now()
 	e, err := wal.Stage(ctx, m.Store, r.Repo, r.ID, m.Node, r.Pack, r.Updates)
 	if err != nil {
 		return nil, err
+	}
+	if m.OnStage != nil {
+		m.OnStage(time.Since(t0))
+	}
+	if m.OnPublish != nil {
+		t1 := time.Now()
+		defer func() { m.OnPublish(time.Since(t1)) }()
 	}
 	opt := m.Index
 	opt.Node = m.Node

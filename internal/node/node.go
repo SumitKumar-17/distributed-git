@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/SumitKumar-17/distributed-git/internal/metrics"
 	"log/slog"
 	"os"
 	"regexp"
@@ -41,6 +42,7 @@ type Node struct {
 	Replica *materializer.Replica
 	Refs    *refs.Manager
 	Stats   Stats
+	Lat     Latency
 	log     *slog.Logger
 
 	inflight atomic.Int64 // pushes between ref-transaction prepare and commit/abort
@@ -55,6 +57,11 @@ type Node struct {
 }
 
 // Stats are process counters exposed in Prometheus text format.
+// Latency histograms, exposed on /metrics.
+type Latency struct {
+	Push, Sync, Stage, Publish *metrics.Histogram
+}
+
 type Stats struct {
 	LagLastNanos, LagMaxNanos, LagSumNanos, LagCount                     atomic.Int64
 	HintsActed, AntiEntropyRuns                                          atomic.Int64
@@ -83,7 +90,8 @@ func New(cfg Config) (*Node, error) {
 	log := cfg.Log.With("node", cfg.Name)
 	n := &Node{Cfg: cfg, log: log}
 	n.Replica = materializer.New(cfg.Store, cfg.DataDir, log)
-	n.Refs = &refs.Manager{Store: cfg.Store, Node: cfg.Name, Index: cfg.Index}
+	n.Lat = Latency{Push: metrics.NewHistogram(nil), Sync: metrics.NewHistogram(nil), Stage: metrics.NewHistogram(nil), Publish: metrics.NewHistogram(nil)}
+	n.Refs = &refs.Manager{Store: cfg.Store, Node: cfg.Name, Index: cfg.Index, OnStage: n.Lat.Stage.Observe, OnPublish: n.Lat.Publish.Observe}
 	return n, nil
 }
 
@@ -101,6 +109,7 @@ func (n *Node) Fresh(ctx context.Context, repo string) (*git.Repo, error) {
 	}
 	n.Stats.Syncs.Add(1)
 	n.Stats.SyncNanos.Add(int64(res.Duration))
+	n.Lat.Sync.Observe(res.Duration)
 	if res.Fresh {
 		n.Stats.Fresh.Add(1)
 	}
@@ -126,7 +135,7 @@ type PushResult struct {
 // applies them locally. cmds are validated against the published index by CAS.
 func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack []byte) (*PushResult, error) {
 	start := time.Now()
-	defer func() { n.Stats.PushNanos.Add(int64(time.Since(start))) }()
+	defer func() { d := time.Since(start); n.Stats.PushNanos.Add(int64(d)); n.Lat.Push.Observe(d) }()
 	n.Stats.Pushes.Add(1)
 	res := &PushResult{Failed: map[string]string{}}
 

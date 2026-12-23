@@ -221,6 +221,11 @@ func (n *Node) metrics(w http.ResponseWriter, _ *http.Request) {
 	g := func(name string, v int64) {
 		fmt.Fprintf(w, "# TYPE dgit_%s gauge\ndgit_%s{node=%q} %d\n", name, name, n.Cfg.Name, v)
 	}
+	lbl := fmt.Sprintf("node=%q", n.Cfg.Name)
+	n.Lat.Push.Write(w, "dgit_push_duration_seconds", "End to end push handling time including durable persistence and publication.", lbl)
+	n.Lat.Sync.Write(w, "dgit_sync_duration_seconds", "Freshness check and catch-up time before serving a request (a 304 is the fast case).", lbl)
+	n.Lat.Stage.Write(w, "dgit_wal_persist_duration_seconds", "Time to durably upload a push's pack and WAL entry to object storage.", lbl)
+	n.Lat.Publish.Write(w, "dgit_index_publish_duration_seconds", "Time to publish a staged entry through the index CAS, including group commit queueing.", lbl)
 	g("replication_lag_last_nanoseconds", s.LagLastNanos.Load())
 	g("replication_lag_max_nanoseconds", s.LagMaxNanos.Load())
 	g("replication_lag_sum_nanoseconds", s.LagSumNanos.Load())

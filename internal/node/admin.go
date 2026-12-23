@@ -43,6 +43,7 @@ func (n *Node) Status() Status {
 		"fetches": s.Fetches.Load(), "syncs": s.Syncs.Load(), "sync_fresh": s.Fresh.Load(), "rebuilds": s.Rebuilds.Load(),
 		"batches": n.Refs.Batches.Load(), "batched_entries": n.Refs.BatchedEntries.Load(), "evictions": s.Evictions.Load(), "scrub_repairs": s.ScrubRepairs.Load(), "compactions": s.Compactions.Load(), "compaction_errors": s.CompactionErrors.Load(), "compact_ns": s.CompactNanos.Load(),
 		"hints_acted": s.HintsActed.Load(), "anti_entropy_runs": s.AntiEntropyRuns.Load(),
+		"push_p50_s": n.Lat.Push.Quantile(0.5), "push_p99_s": n.Lat.Push.Quantile(0.99), "persist_p50_s": n.Lat.Stage.Quantile(0.5), "publish_p50_s": n.Lat.Publish.Quantile(0.5),
 		"lag_last_ns": s.LagLastNanos.Load(), "lag_max_ns": s.LagMaxNanos.Load(), "lag_avg_ns": avg,
 	}
 	st.Gossip = map[string]any{}
