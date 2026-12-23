@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-labelledby="t d">
+<title id="t">Object store key layout for repository org/repo</title><desc id="d">Tree of keys. Only index.json is mutable. WAL entries, packs and snapshots are write-once with deterministic keys.</desc>
+<style>
+  .bg{fill:#fbfaf7}
+  .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
+  .store{fill:#dcebfa;stroke:#1f5fbf;stroke-width:1.5}
+  .good{fill:#dff3e4;stroke:#237a40;stroke-width:1.5}
+  .bad{fill:#fbe0df;stroke:#b3261e;stroke-width:1.5}
+  .warn{fill:#fff1d6;stroke:#9a6700;stroke-width:1.5}
+  .hint{fill:#ffffff;stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4}
+  .t{font:600 14px system-ui,sans-serif;fill:#1c2530}
+  .s{font:12.5px system-ui,sans-serif;fill:#44525f}
+  .m{font:12px ui-monospace,Menlo,monospace;fill:#1c2530}
+  .h{font:700 18px system-ui,sans-serif;fill:#1c2530}
+  .ln{stroke:#3b4a5a;stroke-width:1.5;fill:none}
+  .life{stroke:#8a97a4;stroke-width:1.2;stroke-dasharray:3 4;fill:none}
+  .dash{stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4;fill:none}
+  .redln{stroke:#b3261e;stroke-width:1.8;fill:none}
+  .grnln{stroke:#237a40;stroke-width:1.8;fill:none}
+  .ah{fill:#3b4a5a} .ahr{fill:#b3261e} .ahg{fill:#237a40} .ahp{fill:#6b5aa8}
+  @media (prefers-color-scheme: dark){
+    .bg{fill:#14181d}
+    .box{fill:#1e252d;stroke:#9fb0c1}
+    .store{fill:#17304d;stroke:#6aa6f0}
+    .good{fill:#163524;stroke:#5fc283}
+    .bad{fill:#432120;stroke:#f0807a}
+    .warn{fill:#3d2f10;stroke:#e0b14a}
+    .hint{fill:#1e252d;stroke:#a897e6}
+    .t,.m,.h{fill:#e8edf2} .s{fill:#a9b7c4}
+    .ln{stroke:#9fb0c1} .life{stroke:#6f7d8a} .dash{stroke:#a897e6}
+    .redln{stroke:#f0807a} .grnln{stroke:#5fc283}
+    .ah{fill:#9fb0c1} .ahr{fill:#f0807a} .ahg{fill:#5fc283} .ahp{fill:#a897e6}
+  }
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahr"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
+  <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="470" rx="10"/>
+<text class="h" x="24" y="34" text-anchor="start">Object store key layout for repository org/repo</text>
+<text class="s" x="24" y="58" text-anchor="start">Only one key is ever overwritten. Every other key is write-once and named by content hash or idempotency id.</text>
+<rect class="box" x="40" y="84" width="300" height="52" rx="8"/>
+<text class="t" x="190.0" y="114.0" text-anchor="middle">repos/org/repo/</text>
+<rect class="good" x="380" y="84" width="540" height="52" rx="8"/>
+<text class="t" x="650.0" y="105.0" text-anchor="middle">index.json   (mutable, PutIf with ETag)</text>
+<text class="s" x="650.0" y="123.0" text-anchor="middle">last_seq, entries[], refs{}, snapshot, recent_ids</text>
+<rect class="store" x="380" y="160" width="540" height="56" rx="8"/>
+<text class="t" x="650.0" y="183.0" text-anchor="middle">wal/&lt;id&gt;.wal   (write-once)</text>
+<text class="s" x="650.0" y="201.0" text-anchor="middle">JSON entry: ref_updates, pack ref, sha256 checksum</text>
+<rect class="store" x="380" y="240" width="540" height="56" rx="8"/>
+<text class="t" x="650.0" y="263.0" text-anchor="middle">packs/&lt;sha256&gt;.pack   (write-once)</text>
+<text class="s" x="650.0" y="281.0" text-anchor="middle">key is the content hash, so re-upload is a no-op</text>
+<rect class="store" x="380" y="320" width="540" height="56" rx="8"/>
+<text class="t" x="650.0" y="343.0" text-anchor="middle">snapshots/&lt;seq:020d&gt;-&lt;sha256&gt;.snap   (write-once)</text>
+<text class="s" x="650.0" y="361.0" text-anchor="middle">JSON manifest: refs at seq + one full pack reference</text>
+<line class="ln" x1="340" y1="110" x2="380" y2="110" marker-end="url(#a)"/>
+<line class="ln" x1="340" y1="110" x2="380" y2="188" marker-end="url(#a)"/>
+<line class="ln" x1="340" y1="110" x2="380" y2="268" marker-end="url(#a)"/>
+<line class="ln" x1="340" y1="110" x2="380" y2="348" marker-end="url(#a)"/>
+<text class="s" x="40" y="170" text-anchor="start">id = push-&lt;random hex&gt;, chosen by the node</text>
+<text class="s" x="40" y="190" text-anchor="start">for each push attempt</text>
+<text class="s" x="40" y="268" text-anchor="start">packs referenced by entries and</text>
+<text class="s" x="40" y="288" text-anchor="start">snapshots, never by the index</text>
+<text class="s" x="40" y="348" text-anchor="start">seq is zero padded so lexical order is</text>
+<text class="s" x="40" y="368" text-anchor="start">numeric order</text>
+<rect class="warn" x="380" y="396" width="540" height="50" rx="8"/>
+<text class="t" x="650.0" y="416.0" text-anchor="middle">Staged but unpublished objects are unreachable garbage</text>
+<text class="s" x="650.0" y="434.0" text-anchor="middle">(a sweeper is planned, not implemented)</text>
+</svg>

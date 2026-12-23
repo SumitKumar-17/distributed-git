@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="t d">
+<title id="t">Fetch: a conditional GET gates every read</title><desc id="d">Sequence of a fetch. The node sends a conditional GET of index.json with the stored ETag. A 304 means serve the local repo. A 200 means catch up, verify refs against the index, then serve. If the store is unreachable the read fails.</desc>
+<style>
+  .bg{fill:#fbfaf7}
+  .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
+  .store{fill:#dcebfa;stroke:#1f5fbf;stroke-width:1.5}
+  .good{fill:#dff3e4;stroke:#237a40;stroke-width:1.5}
+  .bad{fill:#fbe0df;stroke:#b3261e;stroke-width:1.5}
+  .warn{fill:#fff1d6;stroke:#9a6700;stroke-width:1.5}
+  .hint{fill:#ffffff;stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4}
+  .t{font:600 14px system-ui,sans-serif;fill:#1c2530}
+  .s{font:12.5px system-ui,sans-serif;fill:#44525f}
+  .m{font:12px ui-monospace,Menlo,monospace;fill:#1c2530}
+  .h{font:700 18px system-ui,sans-serif;fill:#1c2530}
+  .ln{stroke:#3b4a5a;stroke-width:1.5;fill:none}
+  .life{stroke:#8a97a4;stroke-width:1.2;stroke-dasharray:3 4;fill:none}
+  .dash{stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4;fill:none}
+  .redln{stroke:#b3261e;stroke-width:1.8;fill:none}
+  .grnln{stroke:#237a40;stroke-width:1.8;fill:none}
+  .ah{fill:#3b4a5a} .ahr{fill:#b3261e} .ahg{fill:#237a40} .ahp{fill:#6b5aa8}
+  @media (prefers-color-scheme: dark){
+    .bg{fill:#14181d}
+    .box{fill:#1e252d;stroke:#9fb0c1}
+    .store{fill:#17304d;stroke:#6aa6f0}
+    .good{fill:#163524;stroke:#5fc283}
+    .bad{fill:#432120;stroke:#f0807a}
+    .warn{fill:#3d2f10;stroke:#e0b14a}
+    .hint{fill:#1e252d;stroke:#a897e6}
+    .t,.m,.h{fill:#e8edf2} .s{fill:#a9b7c4}
+    .ln{stroke:#9fb0c1} .life{stroke:#6f7d8a} .dash{stroke:#a897e6}
+    .redln{stroke:#f0807a} .grnln{stroke:#5fc283}
+    .ah{fill:#9fb0c1} .ahr{fill:#f0807a} .ahg{fill:#5fc283} .ahp{fill:#a897e6}
+  }
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahr"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
+  <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="640" rx="10"/>
+<text class="h" x="24" y="34" text-anchor="start">Fetch: a conditional GET gates every read</text>
+<rect class="box" x="50" y="60" width="140" height="40" rx="8"/>
+<text class="t" x="120.0" y="84.0" text-anchor="middle">Git client</text>
+<line class="life" x1="120" y1="110" x2="120" y2="620"/>
+<rect class="box" x="290" y="60" width="140" height="40" rx="8"/>
+<text class="t" x="360.0" y="84.0" text-anchor="middle">Storage node</text>
+<line class="life" x1="360" y1="110" x2="360" y2="620"/>
+<rect class="box" x="570" y="60" width="140" height="40" rx="8"/>
+<text class="t" x="640.0" y="84.0" text-anchor="middle">Object store</text>
+<line class="life" x1="640" y1="110" x2="640" y2="620"/>
+<rect class="box" x="800" y="60" width="140" height="40" rx="8"/>
+<text class="t" x="870.0" y="84.0" text-anchor="middle">Local repo</text>
+<line class="life" x1="870" y1="110" x2="870" y2="620"/>
+<line class="ln" x1="120" y1="144" x2="360" y2="144" marker-end="url(#a)"/>
+<text class="s" x="240.0" y="138" text-anchor="middle">1. info/refs or upload-pack request</text>
+<line class="ln" x1="360" y1="182" x2="640" y2="182" marker-end="url(#a)"/>
+<text class="s" x="500.0" y="176" text-anchor="middle">2. GetIfChanged(index.json, etag from state.json)</text>
+<rect class="good" x="430" y="208" width="440" height="50" rx="8"/>
+<text class="t" x="650.0" y="228.0" text-anchor="middle">Case 304 Not Modified: replica is exactly at the index</text>
+<text class="s" x="650.0" y="246.0" text-anchor="middle">serve immediately, no data transferred</text>
+<line class="ln" x1="640" y1="280" x2="360" y2="280" marker-end="url(#a)"/>
+<text class="s" x="500.0" y="274" text-anchor="middle">3a. 200 + new index (replica is behind)</text>
+<line class="ln" x1="360" y1="318" x2="640" y2="318" marker-end="url(#a)"/>
+<text class="s" x="500.0" y="312" text-anchor="middle">4a. Get missing wal/*.wal and packs/*.pack</text>
+<line class="ln" x1="360" y1="356" x2="870" y2="356" marker-end="url(#a)"/>
+<text class="s" x="615.0" y="350" text-anchor="middle">5a. index-pack, update-ref(old checked), then verify</text>
+<rect class="warn" x="430" y="386" width="440" height="68" rx="8"/>
+<text class="t" x="650.0" y="406.0" text-anchor="middle">verify: local refs == index.refs and objects connected</text>
+<text class="s" x="650.0" y="424.0" text-anchor="middle">mismatch or corruption: delete repo, rebuild from snapshot + WAL</text>
+<text class="s" x="650.0" y="442.0" text-anchor="middle">only now is the new ETag saved to state.json</text>
+<line class="ln" x1="360" y1="476" x2="870" y2="476" marker-end="url(#a)"/>
+<text class="s" x="615.0" y="470" text-anchor="middle">6. upload-pack on the verified repo</text>
+<line class="ln" x1="360" y1="514" x2="120" y2="514" marker-end="url(#a)"/>
+<text class="s" x="240.0" y="508" text-anchor="middle">7. pack stream</text>
+<rect class="bad" x="430" y="544" width="440" height="50" rx="8"/>
+<text class="t" x="650.0" y="564.0" text-anchor="middle">Store down: Sync returns an error, the read fails closed</text>
+<text class="s" x="650.0" y="582.0" text-anchor="middle">(no stale-read mode is implemented yet)</text>
+</svg>
