@@ -1160,3 +1160,19 @@ figure.fig figcaption b {
     clear: both;
   }
 }
+
+@media (max-width: 760px) {
+  .diagram .stage {
+    overflow-x: auto;
+  }
+  .diagram .stage > svg {
+    min-width: 640px;
+  }
+}
+
+.dtable td {
+  white-space: nowrap;
+}
+.dtable td.wrap {
+  white-space: normal;
+}
