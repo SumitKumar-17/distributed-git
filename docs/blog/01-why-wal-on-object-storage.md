@@ -95,7 +95,7 @@ The store contract that I3 depends on is deliberately tiny (`internal/storage/st
 PutIf(ctx context.Context, key string, data []byte, expected Version) (Version, error)
 ```
 
-Memory and filesystem backends implement it and pass one shared conformance suite (`TestMemoryConformance`, `TestFSConformance`). The filesystem backend serializes CAS with an `flock`. Whether a given real S3 compatible service honours `If-Match` semantics exactly is an assumption we state rather than prove here; the S3 client was still in progress when this was written.
+Memory and filesystem backends implement it and pass one shared conformance suite (`TestMemoryConformance`, `TestFSConformance`). The filesystem backend serializes CAS with an `flock`. A minimal SigV4 S3 client (`internal/storage/s3.go`) maps `PutIf` onto `If-Match` and `If-None-Match: *`. Whether a given S3 compatible service honours those headers exactly is an assumption we test rather than assume: `docs/s3-notes.md` records raw requests against one MinIO build and a CAS race test (`TestS3CASRace`) that requires exactly one winner among 16 concurrent writers. We did not re-run those here, and the notes warn that some other S3 compatible stores silently ignore the headers, which would break the design.
 
 ## 5. Related work
 
@@ -114,8 +114,8 @@ Memory and filesystem backends implement it and pass one shared conformance suit
 Stated plainly, as the roadmap's "Known gaps" section requires:
 
 - **Per-repository write throughput is bounded by CAS round trips.** All pushes to one repository funnel through one key. Decision D6 describes group commit to mitigate this; it is **not implemented**.
-- **The index grows until compaction runs.** `entries` is never trimmed today; compaction (D9) is not implemented, though the materializer already knows how to install a snapshot.
-- **Garbage from unpublished staging** is never collected. A sweeper is designed, not built.
+- **The index grows until compaction runs.** `internal/compaction` folds the log prefix into a snapshot and trims `entries`, and `Collect` deletes unreferenced objects after a retention window, but compaction is a policy-triggered maintenance step, and we publish no data on how often it should run.
+- **Some staging garbage is left alone on purpose.** `Collect` removes expired entries that the index does not reference (for example the loser of a CAS race) and the packs they referenced, but it deliberately skips a pack with no referring entry, since that may belong to a push between its pack upload and its entry upload.
 - **Trust in the store.** Linearizability of pushes is exactly as strong as the store's conditional write. A store with eventually consistent conditional writes would break I3.
 - **Read availability depends on the store.** A replica serves reads only after a successful freshness check, so an object store outage fails reads closed. The opt-in stale-read mode in decision D8 is not implemented.
 - **Verification only on work.** A replica that gets a 304 does not re-verify its local files (see post 3).

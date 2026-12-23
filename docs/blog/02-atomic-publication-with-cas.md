@@ -160,6 +160,8 @@ The first four rows follow from I2 (visibility): objects not named by `index.jso
 
 ## 6. Lost acknowledgements and idempotency
 
+The S3 client is built with this case in mind: per `docs/s3-notes.md`, `PutIf` is never retried by the client, because a retry after a lost acknowledgement would turn a write that landed into a spurious precondition failure. The caller sees `ErrUnavailable` and must re-read, which is exactly what the publish loop's next `Load` does.
+
 The store can apply a write and then fail to tell us. The fault-injecting store models it directly: a `Rule` with `After: true` runs the operation and then returns the error. `TestDuplicateAfterLostAck` uses it:
 
 ```go
@@ -200,14 +202,14 @@ If the retry's `CheckRefs` fails because the ref already holds the very value th
 
 ## 7. Why not something heavier
 
-A leader-based replicated log would give the same linearizable order. We avoid it for the reasons in post 1: no external lock service (decision D1) and no per-repository leader to elect. The price is that safety rests entirely on assumption (a). A store with weaker conditional writes would not just slow Halyard, it would break S1. That is why the store contract has a shared conformance suite, and why the fault wrapper can inject errors but deliberately cannot make `PutIf` non-atomic.
+A leader-based replicated log would give the same linearizable order. We avoid it for the reasons in post 1: no external lock service (decision D1) and no per-repository leader to elect. The price is that safety rests entirely on assumption (a). A store with weaker conditional writes would not just slow Halyard, it would break S1. Assumption (b) is also store-dependent: `docs/s3-notes.md` points out that single-part S3 ETags are an MD5 of the content, so a CAS cannot tell "unchanged" from "changed and changed back". The monotonic `last_seq` in the index is what guarantees consecutive versions differ. That is why the store contract has a shared conformance suite, and why the fault wrapper can inject errors but deliberately cannot make `PutIf` non-atomic.
 
 ## 8. Limitations
 
-- **Safety is relative to the store's CAS.** The argument above is conditional on (a). The filesystem backend serializes CAS with a lock file, and the S3 backend (not yet committed when this was written) will need to be validated against a real store.
+- **Safety is relative to the store's CAS.** The argument above is conditional on (a). The filesystem backend serializes CAS with a lock file. The S3 backend's own notes (`docs/s3-notes.md`) report that `TestS3CASRace` gave exactly one winner among 16 concurrent writers against a real MinIO and that older or other S3 compatible stores may ignore the conditional headers, so a new backend must pass that test before it is trusted.
 - **No batching.** One CAS per push, so per-repository throughput is bounded by round trip time.
 - **Retry budget.** Under extreme contention on one repository, `ErrTooManyRetries` is a real outcome.
-- **Garbage.** Losers and crashed pushes leave staged objects; a sweeper is not implemented.
+- **Garbage.** Losers and crashed pushes leave staged objects. `compaction.Collect` removes unreferenced entries (and their packs) older than a retention window, and leaves orphan packs alone. A push stalled longer than the retention window between stage and publish would be the one case to reason about carefully; we have no test for it.
 - **Node-level retry.** As above, relies on a heuristic and is untested directly.
 - **Ref semantics.** `CheckRefs` treats the absent ref and the zero id as equal, which matches Git, but only exact-value checks are supported, with no ref-name locking beyond the value.
 

@@ -170,6 +170,7 @@ Rebuild triggers in `Sync` are: no local repository, state claiming a sequence b
 **Tests.**
 - `TestRebuildFromScratchAfterDeletingLocalRepo`: sync, evict, sync again. The second sync is `Rebuilt` with `Applied == 3` and the right head.
 - `TestKillNodeContinueOnOtherAndRebuild` (`tests/integration`): disable node `n1` and delete its repository directory, keep pushing through `n2`, bring `n1` back with an empty disk, and clone through `n1`. The clone equals the latest commit and `git fsck` passes on the rebuilt repository.
+- `TestStaleReplicaRecoversThroughSnapshot` (`internal/compaction`): a replica falls behind, the log prefix it needs is compacted and the old objects are deleted, and its next sync detects that the entries are gone and rebuilds through the snapshot to the correct head.
 - `TestStaleReplicaStateAheadOfIndexRebuilds`: write a state file claiming `AppliedSeq: 99`; the next sync notices the index is behind it and rebuilds to seq 1.
 
 Note what the "kill" in the third test is: the node is flagged disabled (`SetDisabled`) and its directory deleted. It is not a process crash. A real process crash test is not in the repository yet.
@@ -198,7 +199,7 @@ An entry uploaded but not yet indexed is invisible to replicas (I2 from post 1):
 - **Corruption at the current version is undetected** until the next publication (section 5).
 - **One conditional GET per read** adds a store round trip to every fetch. We have no measurements of its cost in this repository, so we make no latency claim.
 - **Gossip has no authentication or membership protocol.** Peers are set statically with `SetPeers`. Because hints are not trusted this affects load, not correctness, but a hostile sender can induce conditional GETs.
-- **Rebuild cost is proportional to log length** until compaction lands; compaction was still in progress when this was written.
+- **Rebuild cost is proportional to the number of entries after the snapshot.** Compaction bounds it, but we publish no measurements of rebuild time.
 - **Tests use in-process nodes** sharing a memory store, and UDP over loopback. Real network behaviour is not exercised.
 
 Previous: [post 2](02-atomic-publication-with-cas.md). Next: [post 4](04-testing-distributed-git-with-fault-injection.md).

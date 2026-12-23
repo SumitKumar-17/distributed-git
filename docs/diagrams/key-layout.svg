@@ -67,5 +67,5 @@
 <text class="s" x="40" y="368" text-anchor="start">numeric order</text>
 <rect class="warn" x="380" y="396" width="540" height="50" rx="8"/>
 <text class="t" x="650.0" y="416.0" text-anchor="middle">Staged but unpublished objects are unreachable garbage</text>
-<text class="s" x="650.0" y="434.0" text-anchor="middle">(a sweeper is planned, not implemented)</text>
+<text class="s" x="650.0" y="434.0" text-anchor="middle">(compaction.Collect sweeps expired ones; orphan packs are kept)</text>
 </svg>
