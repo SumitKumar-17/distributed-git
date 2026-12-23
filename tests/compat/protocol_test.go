@@ -141,7 +141,7 @@ func TestGzipRequestBodies(t *testing.T) {
 		dst := filepath.Join(t.TempDir(), "c")
 		out := mustEnv(t, t.TempDir(), []string{"GIT_TRACE_CURL=1"}, "-c", "protocol.version=0", "clone", "--mirror", tg.Alt("o/r"), dst)
 		if !strings.Contains(out, "Content-Encoding: gzip") {
-			t.Log("note: git client did not gzip this request body")
+			t.Error("git client did not gzip the fetch request; the gzip path is untested")
 		}
 		if n := must(t, dst, "for-each-ref", "--count=1000"); strings.Count(n, "\n") < 399 {
 			t.Fatalf("mirror clone has too few refs")
@@ -201,5 +201,34 @@ func TestChunkedPushViaPostBuffer(t *testing.T) {
 			t.Fatal("chunked push lost")
 		}
 		must(t, b, "fsck", "--no-dangling")
+	})
+}
+
+// The server, not only the client, must refuse an update whose old value is
+// stale: this is the compare-and-swap that serialises concurrent pushers.
+func TestServerRejectsStaleOldValue(t *testing.T) {
+	each(t, func(t *testing.T, tg *target) {
+		a := seeded(t, tg.URL("o/r"), 2)
+		head, prev := rev(t, a, "HEAD"), rev(t, a, "HEAD~1")
+		bogus := strings.Repeat("1", 40)
+		send := func(old, ref string) (int, string) {
+			var req []byte
+			req = git.AppendPkt(req, old+" "+prev+" "+ref+"\x00report-status\n")
+			req = git.AppendFlush(req)
+			req = append(req, emptyPack()...)
+			code, body := httpDo(t, "POST", tg.URL("o/r")+"/git-receive-pack", map[string]string{"Content-Type": "application/x-git-receive-pack-request"}, req)
+			return code, string(body)
+		}
+		if code, body := send(bogus, "refs/heads/main"); code != 200 || !strings.Contains(body, "ng refs/heads/main") {
+			t.Fatalf("stale old value accepted: %d %q", code, body)
+		}
+		if out := must(t, t.TempDir(), "ls-remote", tg.URL("o/r"), "refs/heads/main"); !strings.HasPrefix(out, head) {
+			t.Fatalf("main moved: %s", out)
+		}
+		// Correct old value, non-fast-forward (rewind): stock git allows it
+		// (receive.denyNonFastForwards is off), and so do we.
+		if code, body := send(head, "refs/heads/main"); code != 200 || !strings.Contains(body, "ok refs/heads/main") {
+			t.Fatalf("rewind with correct old value refused: %d %q", code, body)
+		}
 	})
 }

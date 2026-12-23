@@ -109,7 +109,7 @@ func TestLargeSparse200MB(t *testing.T) {
 }
 
 func largeRoundTrip(t *testing.T, size int64, sparse bool) {
-	each(t, func(t *testing.T, tg *target) {
+	eachWithBaseline(t, func(t *testing.T, tg *target) {
 		a := newRepo(t, tg.URL("o/r"))
 		p := filepath.Join(a, "blob.bin")
 		if sparse {
@@ -129,7 +129,8 @@ func largeRoundTrip(t *testing.T, size int64, sparse bool) {
 		must(t, a, "commit", "-qm", "big")
 		var pushErr error
 		pk, d := measure(func() {
-			_, pushErr = run(t, a, nil, "push", "-q", "origin", "main")
+			// CGI cannot read chunked bodies, so the baseline needs one big POST.
+			_, pushErr = run(t, a, nil, "-c", "http.postBuffer=1073741824", "push", "-q", "origin", "main")
 		})
 		if pushErr != nil {
 			t.Fatalf("push failed: %v", pushErr)

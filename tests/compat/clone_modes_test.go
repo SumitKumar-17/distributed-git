@@ -185,11 +185,13 @@ func TestSymbolicHEAD(t *testing.T) {
 			t.Fatalf("clone failed: %v\n%s", err, out)
 		}
 		if !strings.Contains(out, "remote HEAD refers to nonexistent ref") {
-			t.Logf("clone output: %s", out)
+			t.Fatalf("expected the documented HEAD limitation, got:\n%s", out)
 		}
 		if _, err := os.Stat(filepath.Join(dst, "x")); err == nil {
-			t.Log("note: checkout happened for non-main default")
+			t.Fatal("unexpected checkout: HEAD is no longer fixed to main?")
 		}
+		// The branch itself is fully usable.
+		must(t, dst, "checkout", "-q", "trunk")
 		_ = a
 	})
 }
