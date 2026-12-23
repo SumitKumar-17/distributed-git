@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/SumitKumar-17/distributed-git/internal/node"
@@ -28,6 +29,9 @@ func main() {
 	data := flag.String("data", "/data", "local data directory")
 	coord := flag.String("coordinator", os.Getenv("DGIT_COORDINATOR"), "coordinator base URL")
 	antiEntropy := flag.Duration("anti-entropy", 2*time.Second, "periodic verification interval")
+	compactEvery := flag.Duration("compact-every", 10*time.Second, "compaction check interval")
+	compactMin := flag.Int("compact-min-entries", 50, "WAL entries that trigger compaction")
+	retention := flag.Duration("gc-retention", time.Hour, "keep unreferenced WAL objects at least this long")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
@@ -59,6 +63,16 @@ func main() {
 	}
 	if *coord != "" {
 		go register(ctx, log, n, g, *coord, scheduler.NodeInfo{Name: *name, HTTPAddr: adv, Gossip: *gossipAdv})
+	}
+	var healthy atomic.Value // []string of healthy node names, refreshed by register
+	healthy.Store([]string{*name})
+	go n.RunCompaction(ctx, node.CompactionConfig{Every: *compactEvery, MinEntries: *compactMin, Retention: *retention,
+		IsPrimary: func(repo string) bool {
+			r := scheduler.Rank(repo, healthy.Load().([]string))
+			return len(r) > 0 && r[0] == *name
+		}})
+	if *coord != "" {
+		go refreshHealthy(ctx, *coord, &healthy)
 	}
 	srv := &http.Server{Addr: *listen, Handler: n.Handler()}
 	go func() { <-ctx.Done(); srv.Shutdown(context.Background()) }()
@@ -92,6 +106,34 @@ func register(ctx context.Context, log *slog.Logger, n *node.Node, g *replicatio
 				}
 				resp.Body.Close()
 			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func refreshHealthy(ctx context.Context, coord string, out *atomic.Value) {
+	cl := &http.Client{Timeout: 2 * time.Second}
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		if resp, err := cl.Get(strings.TrimRight(coord, "/") + "/api/nodes"); err == nil {
+			var ns []scheduler.NodeInfo
+			if json.NewDecoder(resp.Body).Decode(&ns) == nil {
+				var names []string
+				for _, n := range ns {
+					if n.Healthy {
+						names = append(names, n.Name)
+					}
+				}
+				if len(names) > 0 {
+					out.Store(names)
+				}
+			}
+			resp.Body.Close()
 		}
 		select {
 		case <-ctx.Done():

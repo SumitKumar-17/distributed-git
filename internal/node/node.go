@@ -56,6 +56,7 @@ type Stats struct {
 	HintsActed, AntiEntropyRuns                                        atomic.Int64
 	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh atomic.Int64
 	PushNanos, SyncNanos                                               atomic.Int64
+	Compactions, CompactionErrors, CompactNanos                        atomic.Int64
 }
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,3}$`)
