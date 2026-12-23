@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 640" width="840" height="640" role="img" aria-labelledby="t d">
-<title id="t">Two pushes, one expected old value, exactly one winner</title><desc id="d">Sequence of two clients racing to move refs/heads/main from A. Both read index version V1. The first PutIf succeeds and creates V2. The second PutIf fails its precondition, reloads, sees main is now B, and is rejected with a ref conflict.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 700" width="840" height="700" role="img" aria-labelledby="t d">
+<title id="t">Two pushes, one expected old value, exactly one winner</title><desc id="d">Sequence of two pushes racing on refs/heads/main from A, using the article&#x27;s step vocabulary UPLOAD, RACE, CONFLICT, REFETCH, REBASE, RETRY, DONE where implemented. Both read index version V1. The first conditional PUT wins. The second gets a precondition failure, refetches, and since main moved it is rejected. A note shows the disjoint-ref variant, where the loser rebases onto the next sequence number, retries and finishes.</desc>
 <style>
   .bg{fill:#fbfaf7}
   .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
@@ -38,42 +38,43 @@
   <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
   <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
 </defs>
-<rect class="bg" x="0" y="0" width="840" height="640" rx="10"/>
+<rect class="bg" x="0" y="0" width="840" height="700" rx="10"/>
 <text class="h" x="24" y="34" text-anchor="start">Two pushes, one expected old value, exactly one winner</text>
 <rect class="box" x="40" y="60" width="140" height="46" rx="8"/>
 <text class="t" x="110.0" y="78.0" text-anchor="middle">Push 1</text>
 <text class="s" x="110.0" y="96.0" text-anchor="middle">main: A to B</text>
-<line class="life" x1="110" y1="110" x2="110" y2="620"/>
+<line class="life" x1="110" y1="110" x2="110" y2="680"/>
 <rect class="box" x="350" y="60" width="140" height="46" rx="8"/>
 <text class="t" x="420.0" y="78.0" text-anchor="middle">Object store</text>
 <text class="s" x="420.0" y="96.0" text-anchor="middle">index.json</text>
-<line class="life" x1="420" y1="110" x2="420" y2="620"/>
+<line class="life" x1="420" y1="110" x2="420" y2="680"/>
 <rect class="box" x="660" y="60" width="140" height="46" rx="8"/>
 <text class="t" x="730.0" y="78.0" text-anchor="middle">Push 2</text>
 <text class="s" x="730.0" y="96.0" text-anchor="middle">main: A to C</text>
-<line class="life" x1="730" y1="110" x2="730" y2="620"/>
+<line class="life" x1="730" y1="110" x2="730" y2="680"/>
 <line class="ln" x1="110" y1="144" x2="420" y2="144" marker-end="url(#a)"/>
-<text class="s" x="265.0" y="138" text-anchor="middle">1. Get index.json -&gt; V1, refs.main = A</text>
-<line class="ln" x1="730" y1="170" x2="420" y2="170" marker-end="url(#a)"/>
-<text class="s" x="575.0" y="164" text-anchor="middle">2. Get index.json -&gt; V1, refs.main = A</text>
-<rect class="warn" x="330" y="200" width="200" height="50" rx="8"/>
-<text class="t" x="430.0" y="220.0" text-anchor="middle">both CheckRefs pass</text>
-<text class="s" x="430.0" y="238.0" text-anchor="middle">(old = A = current)</text>
-<line class="grnln" x1="110" y1="272" x2="420" y2="272" marker-end="url(#ag)"/>
-<text class="s" x="265.0" y="266" text-anchor="middle">3. PutIf(V1) with main = B, seq 2</text>
-<line class="grnln" x1="420" y1="310" x2="110" y2="310" marker-end="url(#ag)"/>
-<text class="s" x="265.0" y="304" text-anchor="middle">4. ok, new version V2</text>
-<line class="redln" x1="730" y1="348" x2="420" y2="348" marker-end="url(#ar)"/>
-<text class="s" x="575.0" y="342" text-anchor="middle">5. PutIf(V1) with main = C, seq 2</text>
-<line class="redln" x1="420" y1="386" x2="730" y2="386" marker-end="url(#ar)"/>
-<text class="s" x="575.0" y="380" text-anchor="middle">6. 412 precondition failed (current is V2)</text>
-<line class="ln" x1="730" y1="424" x2="420" y2="424" marker-end="url(#a)"/>
-<text class="s" x="575.0" y="418" text-anchor="middle">7. Get index.json -&gt; V2, refs.main = B</text>
-<rect class="bad" x="290" y="454" width="280" height="68" rx="8"/>
-<text class="t" x="430.0" y="474.0" text-anchor="middle">CheckRefs: want A, have B -&gt; RefConflict</text>
-<text class="s" x="430.0" y="492.0" text-anchor="middle">Push 2 is rejected (non-fast-forward)</text>
-<text class="s" x="430.0" y="510.0" text-anchor="middle">staged pack and entry become garbage</text>
-<rect class="good" x="20" y="536" width="250" height="50" rx="8"/>
-<text class="t" x="145.0" y="556.0" text-anchor="middle">Push 1: acknowledged</text>
-<text class="s" x="145.0" y="574.0" text-anchor="middle">Index now has one entry for seq 2</text>
+<text class="s" x="265.0" y="138" text-anchor="middle">UPLOAD pack + wal entry</text>
+<line class="ln" x1="730" y1="168" x2="420" y2="168" marker-end="url(#a)"/>
+<text class="s" x="575.0" y="162" text-anchor="middle">UPLOAD pack + wal entry (own id)</text>
+<line class="ln" x1="110" y1="198" x2="420" y2="198" marker-end="url(#a)"/>
+<text class="s" x="265.0" y="192" text-anchor="middle">GET index.json: V1, main = A</text>
+<line class="ln" x1="730" y1="222" x2="420" y2="222" marker-end="url(#a)"/>
+<text class="s" x="575.0" y="216" text-anchor="middle">GET index.json: V1, main = A</text>
+<line class="grnln" x1="110" y1="260" x2="420" y2="260" marker-end="url(#ag)"/>
+<text class="s" x="265.0" y="254" text-anchor="middle">RACE: PUT If-Match V1 (seq 2, main = B)</text>
+<line class="redln" x1="730" y1="290" x2="420" y2="290" marker-end="url(#ar)"/>
+<text class="s" x="575.0" y="284" text-anchor="middle">RACE: PUT If-Match V1 (seq 2, main = C)</text>
+<line class="grnln" x1="420" y1="320" x2="110" y2="320" marker-end="url(#ag)"/>
+<text class="s" x="265.0" y="314" text-anchor="middle">DONE: new version V2, ack to client</text>
+<line class="redln" x1="420" y1="358" x2="730" y2="358" marker-end="url(#ar)"/>
+<text class="s" x="575.0" y="352" text-anchor="middle">CONFLICT: 412 precondition failed</text>
+<line class="ln" x1="730" y1="396" x2="420" y2="396" marker-end="url(#a)"/>
+<text class="s" x="575.0" y="390" text-anchor="middle">REFETCH: GET index.json: V2, main = B</text>
+<rect class="bad" x="270" y="426" width="320" height="50" rx="8"/>
+<text class="t" x="430.0" y="446.0" text-anchor="middle">CheckRefs: want A, have B -&gt; RefConflict</text>
+<text class="s" x="430.0" y="464.0" text-anchor="middle">Push 2 is rejected (stale info). Its staged objects are garbage.</text>
+<rect class="good" x="20" y="490" width="400" height="68" rx="8"/>
+<text class="t" x="220.0" y="510.0" text-anchor="middle">Variant, Push 2 on a different ref: CheckRefs passes.</text>
+<text class="s" x="220.0" y="528.0" text-anchor="middle">REBASE: rebuild the next index from V2 (seq 3, no pack rewrite).</text>
+<text class="s" x="220.0" y="546.0" text-anchor="middle">RETRY: PUT If-Match V2, then DONE.</text>
 </svg>

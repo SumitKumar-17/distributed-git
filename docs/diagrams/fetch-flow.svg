@@ -62,12 +62,12 @@
 <line class="ln" x1="640" y1="280" x2="360" y2="280" marker-end="url(#a)"/>
 <text class="s" x="500.0" y="274" text-anchor="middle">3a. 200 + new index (replica is behind)</text>
 <line class="ln" x1="360" y1="318" x2="640" y2="318" marker-end="url(#a)"/>
-<text class="s" x="500.0" y="312" text-anchor="middle">4a. Get missing wal/*.wal and packs/*.pack</text>
+<text class="s" x="500.0" y="312" text-anchor="middle">4a. Get entries and packs of pointers with seq &gt; applied_seq</text>
 <line class="ln" x1="360" y1="356" x2="870" y2="356" marker-end="url(#a)"/>
-<text class="s" x="615.0" y="350" text-anchor="middle">5a. index-pack, update-ref(old checked), then verify</text>
+<text class="s" x="615.0" y="350" text-anchor="middle">5a. index-pack, update-ref (old checked), then verify</text>
 <rect class="warn" x="430" y="386" width="440" height="68" rx="8"/>
 <text class="t" x="650.0" y="406.0" text-anchor="middle">verify: local refs == index.refs and objects connected</text>
-<text class="s" x="650.0" y="424.0" text-anchor="middle">mismatch or corruption: delete repo, rebuild from snapshot + WAL</text>
+<text class="s" x="650.0" y="424.0" text-anchor="middle">mismatch, gap or corruption: delete repo, rebuild by replaying pointers</text>
 <text class="s" x="650.0" y="442.0" text-anchor="middle">only now is the new ETag saved to state.json</text>
 <line class="ln" x1="360" y1="476" x2="870" y2="476" marker-end="url(#a)"/>
 <text class="s" x="615.0" y="470" text-anchor="middle">6. upload-pack on the verified repo</text>

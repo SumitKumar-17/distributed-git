@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="t d">
-<title id="t">Halyard architecture: nodes are disposable, the object store is the truth</title><desc id="d">Git clients reach a gateway, which routes to storage nodes holding local bare repos. Nodes read and write an object store whose only mutable key is index.json. UDP gossip between nodes is a hint only.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-labelledby="t d">
+<title id="t">Halyard architecture: nodes are disposable, the object store is the truth</title><desc id="d">Git clients reach a gateway, which routes to storage nodes holding local bare repos. Nodes read and write an object store whose only mutable key is index.json. Index pointers tile the sequence range and form a geometric staircase of pack sizes with a compaction frontier. UDP gossip between nodes is a hint only.</desc>
 <style>
   .bg{fill:#fbfaf7}
   .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
@@ -38,7 +38,7 @@
   <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
   <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
 </defs>
-<rect class="bg" x="0" y="0" width="960" height="560" rx="10"/>
+<rect class="bg" x="0" y="0" width="960" height="660" rx="10"/>
 <text class="h" x="24" y="34" text-anchor="start">Halyard architecture: nodes are disposable, the object store is the truth</text>
 <text class="s" x="24" y="58" text-anchor="start">Solid arrows carry state. The dashed purple path is a non-authoritative hint.</text>
 <rect class="box" x="40" y="100" width="200" height="64" rx="8"/>
@@ -72,21 +72,39 @@
 <line class="dash" x1="690" y1="326" x2="580" y2="326" marker-end="url(#ap)"/>
 <text class="s" x="325" y="305" text-anchor="middle">gossip</text>
 <text class="s" x="635" y="305" text-anchor="middle">gossip</text>
-<rect class="store" x="40" y="430" width="880" height="100" rx="8"/>
-<text class="t" x="480.0" y="484.0" text-anchor="middle"></text>
+<rect class="store" x="40" y="430" width="880" height="214" rx="8"/>
+<text class="t" x="480.0" y="541.0" text-anchor="middle"></text>
 <text class="t" x="60" y="452" text-anchor="start">Object store (S3 style): durable source of truth</text>
-<rect class="good" x="70" y="464" width="250" height="52" rx="8"/>
-<text class="t" x="195.0" y="485.0" text-anchor="middle">index.json</text>
-<text class="s" x="195.0" y="503.0" text-anchor="middle">only mutable key, CAS via PutIf</text>
-<rect class="store" x="350" y="464" width="160" height="52" rx="8"/>
-<text class="t" x="430.0" y="485.0" text-anchor="middle">wal/&lt;id&gt;.wal</text>
-<text class="s" x="430.0" y="503.0" text-anchor="middle">immutable entries</text>
-<rect class="store" x="540" y="464" width="160" height="52" rx="8"/>
-<text class="t" x="620.0" y="485.0" text-anchor="middle">packs/&lt;sha&gt;.pack</text>
-<text class="s" x="620.0" y="503.0" text-anchor="middle">immutable</text>
-<rect class="store" x="730" y="464" width="160" height="52" rx="8"/>
-<text class="t" x="810.0" y="485.0" text-anchor="middle">snapshots/...</text>
-<text class="s" x="810.0" y="503.0" text-anchor="middle">immutable</text>
+<rect class="good" x="60" y="466" width="430" height="158" rx="8"/>
+<text class="t" x="275.0" y="549.0" text-anchor="middle"></text>
+<text class="t" x="76" y="486" text-anchor="start">index.json: the only mutable key (CAS via PutIf)</text>
+<rect class="store" x="80" y="524.5714285714286" width="124" height="51.42857142857143" rx="4"/>
+<text class="m" x="142.0" y="554.2857142857142" text-anchor="middle">[1,30]</text>
+<text class="s" x="142.0" y="592" text-anchor="middle">tier 2</text>
+<rect class="store" x="210" y="541.7142857142857" width="104" height="34.285714285714285" rx="4"/>
+<text class="m" x="262.0" y="562.8571428571428" text-anchor="middle">[31,41]</text>
+<text class="s" x="262.0" y="592" text-anchor="middle">tier 1</text>
+<rect class="warn" x="320" y="557.4285714285714" width="54" height="18.571428571428573" rx="4"/>
+<text class="m" x="347.0" y="552.4285714285714" text-anchor="middle">[42]</text>
+<text class="s" x="347.0" y="592" text-anchor="middle">tier 0</text>
+<rect class="warn" x="380" y="560.2857142857143" width="54" height="15.714285714285715" rx="4"/>
+<text class="m" x="407.0" y="555.2857142857143" text-anchor="middle">[43]</text>
+<text class="s" x="407.0" y="592" text-anchor="middle">tier 0</text>
+<rect class="warn" x="440" y="561.7142857142857" width="54" height="14.285714285714286" rx="4"/>
+<text class="m" x="467.0" y="556.7142857142857" text-anchor="middle">[44]</text>
+<text class="s" x="467.0" y="592" text-anchor="middle">tier 0</text>
+<line class="dash" x1="317" y1="510" x2="317" y2="598"/>
+<text class="s" x="322" y="512" text-anchor="start">frontier = 41</text>
+<text class="s" x="80" y="612" text-anchor="start">bar height = relative pack size (illustrative)</text>
+<rect class="store" x="520" y="466" width="180" height="60" rx="8"/>
+<text class="t" x="610.0" y="491.0" text-anchor="middle">wal/&lt;id&gt;.wal</text>
+<text class="s" x="610.0" y="509.0" text-anchor="middle">push + compaction entries</text>
+<rect class="store" x="720" y="466" width="180" height="60" rx="8"/>
+<text class="t" x="810.0" y="491.0" text-anchor="middle">packs/&lt;sha&gt;.pack</text>
+<text class="s" x="810.0" y="509.0" text-anchor="middle">immutable</text>
+<text class="s" x="520" y="556" text-anchor="start">Each pointer names one WAL entry and its pack.</text>
+<text class="s" x="520" y="576" text-anchor="start">Merging adjacent pointers writes a new</text>
+<text class="s" x="520" y="594" text-anchor="start">compaction entry; old ones are collected later.</text>
 <line class="ln" x1="170" y1="380" x2="170" y2="430" marker-end="url(#a)"/>
 <line class="ln" x1="480" y1="380" x2="480" y2="430" marker-end="url(#a)"/>
 <line class="ln" x1="790" y1="380" x2="790" y2="430" marker-end="url(#a)"/>
