@@ -69,3 +69,21 @@ func TestSimulateCompaction(t *testing.T) {
 		t.Fatal("not deterministic")
 	}
 }
+
+// The tier rule only inspects the trailing run, so noisy pack sizes keep the
+// index long; the ratio rule of D15 keeps it logarithmic. This is the
+// behaviour documented in docs/simulation.md.
+func TestTierRuleStallsOnNoisySizesRatioDoesNot(t *testing.T) {
+	noisy := Lognormal(49152, 0.8)
+	tier := SimulateCompaction(20000, noisy, DefaultPolicy(), 1, 3)
+	ratio := SimulateCompaction(20000, noisy, CompactionPolicy{Kind: "ratio"}, 1, 3)
+	if tier.Pointers < 5000 {
+		t.Fatalf("expected the tier rule to leave a long index, got %d pointers", tier.Pointers)
+	}
+	if ratio.Pointers > 40 || ratio.MaxPointers > 60 {
+		t.Fatalf("ratio rule left %d pointers (max %d)", ratio.Pointers, ratio.MaxPointers)
+	}
+	if d := ratio.FinalBytes - ratio.BytesPushed; d > 1 || d < -1 {
+		t.Fatalf("ratio rule lost bytes")
+	}
+}

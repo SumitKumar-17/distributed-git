@@ -13,10 +13,16 @@ import (
 //	tier(size)  = bitlen(size / BaseBytes) / TierBits
 //	plan(ptrs)  = let t = tier(last); walk back while tier == t; if at least
 //	              MinMerge pointers, merge that whole run into one.
+//
+// Kind "ratio" is the alternative written in design decision D15 (merge the
+// last two pointers while size(prev) < Ratio * size(last)), kept for
+// comparison: it is robust to noisy pack sizes where the tier rule is not.
 type CompactionPolicy struct {
-	BaseBytes int64 `json:"base_bytes"`
-	TierBits  int   `json:"tier_bits"`
-	MinMerge  int   `json:"min_merge"`
+	Kind      string  `json:"kind,omitempty"` // "tier" (default) or "ratio"
+	BaseBytes int64   `json:"base_bytes"`
+	TierBits  int     `json:"tier_bits"`
+	MinMerge  int     `json:"min_merge"`
+	Ratio     float64 `json:"ratio,omitempty"`
 }
 
 // DefaultPolicy is the policy used by internal/compaction when its fields are
@@ -36,6 +42,12 @@ func (c CompactionPolicy) norm() CompactionPolicy {
 	if c.MinMerge <= 0 {
 		c.MinMerge = d.MinMerge
 	}
+	if c.Kind == "" {
+		c.Kind = "tier"
+	}
+	if c.Ratio <= 0 {
+		c.Ratio = 2
+	}
 	return c
 }
 
@@ -52,6 +64,12 @@ func (c CompactionPolicy) Tier(size int64) int {
 func (c CompactionPolicy) Plan(sizes []int64) (i, j int, ok bool) {
 	c = c.norm()
 	n := len(sizes)
+	if c.Kind == "ratio" {
+		if n >= 2 && float64(sizes[n-2]) < c.Ratio*float64(sizes[n-1]) {
+			return n - 2, n, true
+		}
+		return 0, 0, false
+	}
 	if n < c.MinMerge {
 		return 0, 0, false
 	}

@@ -1,0 +1,31 @@
+{
+  "source_file": "quick-20261223T063118Z.json",
+  "git_commit": "af764351e50440f3f0532f0657b12a8795eb0211",
+  "git_dirty": true,
+  "cpu_model": "Intel(R) Core(TM) i5-6300U CPU @ 2.40GHz",
+  "cpu_cores": 4,
+  "loadavg_1m_at_start": 9.9,
+  "push_baseline_p50_ms": 272.3835,
+  "push_sync_replica_p50_ms": 387.106,
+  "push_sync_replica_sim_p50_ms": 142.699,
+  "sync_replica_sim_one_way_ms": 5,
+  "sync_replica_count": 3,
+  "clone_baseline_p50_ms": 541.704,
+  "wal_total_p50_ms": {
+    "1024": 44.5305,
+    "256": 22.110500000000002,
+    "4": 9.290500000000002
+  },
+  "wal_total_sim_p50_ms": {
+    "1024": 68.38499999999999,
+    "256": 50.259,
+    "4": 33.369
+  },
+  "wal_injected_store_ms": 5,
+  "lag_gossip_p50_ms": 2.6414999999999997,
+  "lag_gossip_max_ms": 14.346,
+  "lag_anti_entropy_only_p50_ms": 73.976,
+  "lag_anti_entropy_only_max_ms": 105.801,
+  "anti_entropy_interval_ms": 100,
+  "note": "Extracted by hsim calibrate from benchmarks/results/quick-20261223T063118Z.json (profile quick). The host was heavily loaded by other agents (load average around 10 to 14), the medians are very noisy: for example the sync-replica push with 5 ms injected latency is faster than without. Kept as a second data point to show sensitivity of the calibration to host noise."
+}

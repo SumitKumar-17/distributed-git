@@ -39,6 +39,9 @@ type TPCParams struct {
 	TimeoutMs float64 `json:"timeout_ms"`
 	// Clients is the closed-loop concurrency of pushers.
 	Clients int `json:"clients"`
+	// LocalFirst makes replica 0 co-located with the coordinator (no network
+	// delay), as in the benchmark harness.
+	LocalFirst bool `json:"local_first"`
 	// SharedCores > 0 puts all replica and client CPU work on one shared
 	// station with that many cores (the benchmark host model). 0 gives every
 	// replica its own single core.
@@ -189,12 +192,18 @@ func RunTPC(p TPCParams) (TPCResult, error) {
 		}
 	}
 
+	ow := func(i int) float64 {
+		if p.LocalFirst && i == 0 {
+			return 0
+		}
+		return p.OneWay.Sample(rOne)
+	}
 	phase := func(k int, done func()) {
 		svc := p.svc(k)
 		gather(func(i int, fin func()) {
-			eng.After(p.OneWay.Sample(rOne), func() {
+			eng.After(ow(i), func() {
 				cpus[i].Submit(svc.Sample(rSvc), func() {
-					eng.After(p.OneWay.Sample(rOne), fin)
+					eng.After(ow(i), fin)
 				})
 			})
 		}, func() {
@@ -230,7 +239,7 @@ func RunTPC(p TPCParams) (TPCResult, error) {
 		fanout := func() {
 			start := func() {
 				gather(func(i int, fin func()) {
-					eng.After(p.OneWay.Sample(rOne), func() {
+					eng.After(ow(i), func() {
 						cpus[i].Submit(p.PackApplyMs.Sample(rSvc), fin)
 					})
 				}, func() {

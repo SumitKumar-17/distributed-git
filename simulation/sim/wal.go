@@ -32,14 +32,18 @@ type WALParams struct {
 	// ClientsPerNode is the closed loop concurrency per node. If
 	// ArrivalPerSec > 0 the model is open loop instead: Poisson arrivals at
 	// that aggregate rate spread uniformly over the nodes.
-	ClientsPerNode int     `json:"clients_per_node"`
-	ArrivalPerSec  float64 `json:"arrival_per_s"`
-	ThinkMs        Dist    `json:"think_ms"`
+	ClientsPerNode int `json:"clients_per_node"`
+	// TotalClients, if > 0, overrides ClientsPerNode: that many closed loop
+	// clients attach round robin to the nodes.
+	TotalClients  int     `json:"total_clients"`
+	ArrivalPerSec float64 `json:"arrival_per_s"`
+	ThinkMs       Dist    `json:"think_ms"`
 
 	Store ObjClass `json:"object_store"`
 
 	LocalMs       Dist `json:"local_receive_cpu_ms"` // git receive-pack work per push
 	NodeCores     int  `json:"node_cores"`
+	SharedCores   int  `json:"shared_cores"` // >0: all nodes share one host CPU (validation)
 	PackBytes     Dist `json:"pack_bytes"`
 	ParallelStage bool `json:"parallel_stage"`
 	ForwardMs     Dist `json:"forward_one_way_ms"` // gateway to primary hop when Routing=primary
@@ -254,8 +258,16 @@ func RunWAL(p WALParams) (WALResult, error) {
 	w := &walSim{p: p, eng: &Engine{}}
 	w.rP, w.rG, w.rB = NewRand(p.Seed, 11), NewRand(p.Seed, 12), NewRand(p.Seed, 13)
 	w.rS, w.rC, w.rA, w.rF = NewRand(p.Seed, 14), NewRand(p.Seed, 15), NewRand(p.Seed, 16), NewRand(p.Seed, 17)
+	var shared *Station
+	if p.SharedCores > 0 {
+		shared = NewStation(w.eng, "host", p.SharedCores)
+	}
 	for i := 0; i < p.Nodes; i++ {
-		w.nodes = append(w.nodes, &walNode{id: i, cpu: NewStation(w.eng, fmt.Sprintf("node%d", i), p.NodeCores)})
+		cpu := shared
+		if cpu == nil {
+			cpu = NewStation(w.eng, fmt.Sprintf("node%d", i), p.NodeCores)
+		}
+		w.nodes = append(w.nodes, &walNode{id: i, cpu: cpu})
 	}
 
 	// one push, from a client attached to gateway node g
@@ -302,25 +314,34 @@ func RunWAL(p WALParams) (WALResult, error) {
 			w.eng.After(w.rA.ExpFloat64()*1000/perNode, arrive)
 		}
 	} else {
-		for n := 0; n < p.Nodes; n++ {
-			for c := 0; c < p.ClientsPerNode; c++ {
-				n := n
-				var loop func()
-				loop = func() {
-					doPush(n, func() { w.eng.After(p.ThinkMs.Sample(w.rA), loop) })
-				}
-				// stagger starts across one local CPU time so closed loop
-				// clients are not phase locked at t=0
-				w.eng.After(w.rA.Float64()*p.LocalMs.MeanValue()*2, loop)
+		nc := p.Nodes * p.ClientsPerNode
+		if p.TotalClients > 0 {
+			nc = p.TotalClients
+		}
+		for c := 0; c < nc; c++ {
+			n := c % p.Nodes
+			var loop func()
+			loop = func() {
+				doPush(n, func() { w.eng.After(p.ThinkMs.Sample(w.rA), loop) })
 			}
+			// stagger starts so closed loop clients are not phase locked
+			w.eng.After(w.rA.Float64()*p.LocalMs.MeanValue()*2, loop)
 		}
 	}
-	w.eng.Run(-1)
+	// Horizon: an overloaded open loop system never completes its window
+	// (FIFO CPU shared by receives and the publisher collapses), so give up
+	// after a generous multiple of the ideal duration.
+	horizon := 1e9
+	if p.ArrivalPerSec > 0 {
+		horizon = float64(p.Warmup+p.Measure)/p.ArrivalPerSec*1000*20 + 60000
+	}
+	w.eng.Run(horizon)
 	if walObserver != nil {
 		walObserver(w)
 	}
 	if !w.finished {
 		res.Failed = true
+		res.Events = w.eng.Events
 		return res, nil
 	}
 	dur := w.tEnd - w.tStart

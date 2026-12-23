@@ -1,0 +1,31 @@
+{
+  "source_file": "quick-20261223T061527Z.json",
+  "git_commit": "6f26840ad49a62c76327e737f0f5cdffab38f821",
+  "git_dirty": true,
+  "cpu_model": "Intel(R) Core(TM) i5-6300U CPU @ 2.40GHz",
+  "cpu_cores": 4,
+  "loadavg_1m_at_start": 14.71,
+  "note": "Values copied by hand from benchmarks/results/quick-20261223T061527Z.json (profile quick, 3 repetitions, host heavily loaded by other agents: load average 14.7 at start). The file was later removed from benchmarks/results, so this snapshot keeps the calibration reproducible. Re-create it with: hsim calibrate -out simulation/calibration.json",
+  "push_baseline_p50_ms": 63.2,
+  "push_sync_replica_p50_ms": 71.2,
+  "push_sync_replica_sim_p50_ms": 79.7,
+  "sync_replica_sim_one_way_ms": 5,
+  "sync_replica_count": 3,
+  "clone_baseline_p50_ms": 60.6,
+  "wal_total_p50_ms": {
+    "4": 6.868,
+    "256": 9.48,
+    "1024": 16.91
+  },
+  "wal_total_sim_p50_ms": {
+    "4": 27.54,
+    "256": 32.55,
+    "1024": 46.14
+  },
+  "wal_injected_store_ms": 5,
+  "lag_gossip_p50_ms": 8.38,
+  "lag_gossip_max_ms": 15.64,
+  "lag_anti_entropy_only_p50_ms": 58.76,
+  "lag_anti_entropy_only_max_ms": 104.3,
+  "anti_entropy_interval_ms": 100
+}
