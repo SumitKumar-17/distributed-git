@@ -1,6 +1,6 @@
 # Testing distributed Git with fault injection
 
-*Halyard research notes, part 4 of 4*
+*Halyard research notes, part 4 of 5*
 
 **Abstract.** The safety claims in posts 2 and 3 are only as good as the failures we have tried. Halyard tests them with `storage.Faulty`, a wrapper around the object store contract that fails, delays, or disconnects individual operations deterministically, including the nasty case where a write lands and its acknowledgement is lost. We describe the wrapper, what it can and cannot model, and then audit the twelve failure scenarios the project requires, stating for each whether a test exists today, what that test really proves, and what remains planned. The honest summary: several scenarios are covered at the unit or integration level, none of the twelve has a dedicated end-to-end fault-injection test yet, and the dedicated suite (`tests/fault-injection`) is still empty at the time of writing.
 
@@ -64,7 +64,7 @@ The status below was determined by reading `internal/` and `tests/` at the time 
 | 5 | Gossip lost | Tested | `TestDropAll`, `TestAllGossipLostAntiEntropyStillConverges`, `TestReadsAreFreshEvenWithoutGossip` |
 | 6 | Gossip out of order | Tested at gossiper level | `TestDeliveryDedupeAndStale` |
 | 7 | Replica offline during multiple pushes | Tested | `TestReplicaCatchesUpAndIsFresh`, `TestKillNodeContinueOnOtherAndRebuild` |
-| 8 | Replica returns stale | Tested | `TestStaleReplicaRecoversThroughSnapshot`, `TestStaleReplicaStateAheadOfIndexRebuilds` |
+| 8 | Replica returns stale | Tested | `TestStaleReplicaRecoversAfterCompactionAndGC`, `TestStaleReplicaStateAheadOfIndexRebuilds` |
 | 9 | Local repository corrupted | Tested | `TestCorruptedLocalRepoIsDetectedAndRebuilt`, `TestTamperedPackInStoreIsRejected` |
 | 10 | Compaction crashes halfway | Tested for one crash point | `TestCrashBeforeIndexPublishLeavesRepoIntact`, `TestCompactionRacesWithPushes` |
 | 11 | Object store unavailable | Partial | `TestOutageIsRetriedThenSurfaced`, `Faulty.SetDown` in `TestFaulty` |
@@ -83,14 +83,14 @@ What exists: `TestKillNodeContinueOnOtherAndRebuild` disables a node, deletes it
 `TestOutageIsRetriedThenSurfaced` takes the store down and asserts `Publish` retries and then returns `ErrTooManyRetries` instead of hanging or succeeding. That covers the CAS-unreachable half. The staged-but-unpublished state is tested for compaction by `TestCrashBeforeIndexPublishLeavesRepoIntact`:
 
 ```go
-// The compactor dies when it tries to publish the snapshot.
+// The compactor dies when it tries to publish the merged pointer.
 f.AddRule(storage.Rule{Op: "putif", KeyContains: "index.json"})
 c := e.compactor(t, f)
 if _, err := c.Compact(ctx, "o/r"); err == nil {
 	t.Fatal("expected injected failure")
 }
 after, _, _ := index.Load(ctx, mem, "o/r")
-if after.LastSeq != before.LastSeq || len(after.Entries) != len(before.Entries) || after.Snapshot != nil {
+if after.LastSeq != before.LastSeq || len(after.Entries) != len(before.Entries) || after.Frontier != 0 {
 	t.Fatal("failed compaction must not change the index")
 }
 ```
@@ -119,7 +119,7 @@ Three tests, each asserting a different layer. `TestDropAll`: nothing reaches th
 
 ### 8. Replica returns stale (tested)
 
-Two tests. `TestStaleReplicaRecoversThroughSnapshot` compacts and deletes the entries a stale replica needs, then asserts the replica detects it cannot replay and rebuilds to the right head. `TestStaleReplicaStateAheadOfIndexRebuilds` covers the opposite staleness: state claiming a sequence the store never had.
+Two tests. `TestStaleReplicaRecoversAfterCompactionAndGC` merges and deletes the entries a stale replica needs, then asserts the replica still converges to the right head. `TestStaleReplicaStateAheadOfIndexRebuilds` covers the opposite staleness: state claiming a sequence the store never had.
 
 ### 9. Local repository corrupted (tested, with a caveat)
 
@@ -127,7 +127,7 @@ Two tests. `TestStaleReplicaRecoversThroughSnapshot` compacts and deletes the en
 
 ### 10. Compaction crashes halfway (tested for one crash point)
 
-The test above kills the compactor at the index CAS, after snapshot objects were uploaded, and asserts the index is untouched, a new replica still rebuilds the exact head, and a retry succeeds and reuses the leftover objects. `TestCompactionRacesWithPushes` interleaves compaction with 12 pushes over 5 rounds and asserts `last_seq == 15` (nothing lost or duplicated). Crashes at other points (during snapshot upload, during `Collect`) are not individually injected.
+The test above kills the compactor at the index CAS, after the compaction entry and its pack were uploaded, and asserts the index is untouched, a new replica still rebuilds the exact head, and a retry succeeds and reuses the leftover objects. `TestCompactionRacesWithPushes` interleaves compaction with 12 pushes over 5 rounds and asserts `last_seq == 15` (nothing lost or duplicated). Crashes at other points (during the compaction entry or pack upload, during `Collect`) are not individually injected.
 
 ### 11. Object store unavailable (partial)
 
@@ -155,4 +155,4 @@ Gateways are stateless and any node can publish, so this reduces to scenario 4 a
 - Real-network partitions and delayed delivery are untested.
 - A cross-check against a model (replaying the WAL entries and comparing to a reference Git) would turn the current spot assertions into a history check.
 
-This is the end of the series. Start again at [post 1](01-why-wal-on-object-storage.md).
+Next: [post 5](05-geometric-compaction-in-the-log.md), on how the log stays short.

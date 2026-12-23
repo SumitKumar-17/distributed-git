@@ -1,8 +1,8 @@
 # Replicas, gossip and freshness
 
-*Halyard research notes, part 3 of 4*
+*Halyard research notes, part 3 of 5*
 
-**Abstract.** In Halyard a replica is a local bare Git repository plus a small state file recording how much of the log it has applied. It is a cache of the object store, never a peer with unique data. This post explains how a replica stays correct without trusting anyone: reads are gated by a conditional GET of the index, UDP gossip is only a hint that triggers the same verified path, a periodic anti-entropy poll covers lost hints, and any replica that disagrees with the index is rebuilt from snapshot plus log. For each mechanism we name the invariant and the test that demonstrates it.
+**Abstract.** In Halyard a replica is a local bare Git repository plus a small state file recording how much of the log it has applied. It is a cache of the object store, never a peer with unique data. This post explains how a replica stays correct without trusting anyone: reads are gated by a conditional GET of the index, UDP gossip is only a hint that triggers the same verified path, a periodic anti-entropy poll covers lost hints, and any replica that disagrees with the index is rebuilt by replaying the index's pointers. For each mechanism we name the invariant and the test that demonstrates it.
 
 **Thesis.** If the freshness check is mandatory and verification compares local state to the index, then gossip can lose, duplicate and reorder messages arbitrarily without affecting correctness, and replicas can be deleted or corrupted without affecting durability.
 
@@ -153,9 +153,9 @@ n.known.Range(func(k, _ any) bool {
 
 One conditional GET per held repository per tick. The cost of a lost hint is the tick interval, which is why we describe the system as "gossip loss affects latency, never correctness". We have a lag metric (`LagLastNanos`, max, sum, count) recorded when a catch-up applies entries, but no benchmark data from it is published here.
 
-## 4. Rebuild from snapshot plus log
+## 4. Rebuild by replaying the log
 
-A replica can always be reconstructed from the object store alone. `rebuild` removes the local directory and state file, runs `git init`, installs the snapshot if the index names one (verifying the manifest's sha256), then replays every entry with `seq` above the snapshot in order, refusing gaps, and finally verifies against the index. Each pack is checked against the sha256 recorded in its pointer before it is indexed:
+A replica can always be reconstructed from the object store alone. `rebuild` removes the local directory and state file, runs `git init`, then replays every pointer in index order, refusing gaps (a pointer may not start beyond `applied + 1`), and finally verifies against the index. After compaction the pointer list is short, because merged pointers each carry one range pack and the absolute ref state at the end of the range (post 5). Each pack is checked against the sha256 recorded in its WAL entry before it is indexed:
 
 ```go
 if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != p.SHA256 {
@@ -165,12 +165,12 @@ if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != p.SHA256 {
 
 **R3 (rebuild equivalence).** If `rebuild` returns success, the local refs equal `index.refs` and all ref tips are connected (every needed object is present). This is exactly what `verify` checks before `rebuild` saves state, and a failed verify returns `ErrCorrupt` rather than a repository.
 
-Rebuild triggers in `Sync` are: no local repository, state claiming a sequence beyond the index (`idx.LastSeq < st.AppliedSeq`), needed entries missing from the index because they were compacted away, an entry that fails to apply, and a failed verification. Applying an entry is idempotent: re-applying an entry whose refs already hold the new value is a no-op, which makes a crash between "ingest pack" and "update ref" safe to resume.
+Rebuild triggers in `Sync` are: no local repository, state claiming a sequence beyond the index (`idx.LastSeq < st.AppliedSeq`), a gap (the first needed pointer starts beyond `applied_seq + 1`, because the entries were merged away), an entry that fails to apply, and a failed verification. Applying an entry is idempotent: re-applying an entry whose refs already hold the new value is a no-op, which makes a crash between "ingest pack" and "update ref" safe to resume.
 
 **Tests.**
 - `TestRebuildFromScratchAfterDeletingLocalRepo`: sync, evict, sync again. The second sync is `Rebuilt` with `Applied == 3` and the right head.
 - `TestKillNodeContinueOnOtherAndRebuild` (`tests/integration`): disable node `n1` and delete its repository directory, keep pushing through `n2`, bring `n1` back with an empty disk, and clone through `n1`. The clone equals the latest commit and `git fsck` passes on the rebuilt repository.
-- `TestStaleReplicaRecoversThroughSnapshot` (`internal/compaction`): a replica falls behind, the log prefix it needs is compacted and the old objects are deleted, and its next sync detects that the entries are gone and rebuilds through the snapshot to the correct head.
+- `TestStaleReplicaRecoversAfterCompactionAndGC` (`internal/compaction`): a replica falls behind, the entries it needs are merged and the old objects deleted, and its next sync still converges to the correct head. Either the merged pointer straddles its position and applies in full, or it rebuilds.
 - `TestStaleReplicaStateAheadOfIndexRebuilds`: write a state file claiming `AppliedSeq: 99`; the next sync notices the index is behind it and rebuilds to seq 1.
 
 Note what the "kill" in the third test is: the node is flagged disabled (`SetDisabled`) and its directory deleted. It is not a process crash. A real process crash test is not in the repository yet.
@@ -179,7 +179,7 @@ Note what the "kill" in the third test is: the node is flagged disabled (`SetDis
 
 Two layers of integrity checking exist, and they differ in what they catch.
 
-**Object integrity (store to replica).** Every WAL entry carries a checksum over its canonical encoding, verified by `wal.Decode` (`ErrCorrupt`). Every pack and snapshot manifest is checked against its recorded sha256. `TestEncodeDecodeDetectsCorruption` flips a byte in an entry and expects `ErrCorrupt`. `TestTamperedPackInStoreIsRejected` overwrites a stored pack with garbage and asserts that a fresh replica refuses to materialize rather than serving a broken repository.
+**Object integrity (store to replica).** Every WAL entry carries a checksum over its canonical encoding, verified by `wal.Decode` (`ErrCorrupt`). Every pack is checked against its recorded sha256. `TestEncodeDecodeDetectsCorruption` flips a byte in an entry and expects `ErrCorrupt`. `TestTamperedPackInStoreIsRejected` overwrites a stored pack with garbage and asserts that a fresh replica refuses to materialize rather than serving a broken repository.
 
 **Local state integrity (disk to index).** `verify` compares `lr.Refs` to `idx.Refs` and runs a connectivity check on every tip. `TestCorruptedLocalRepoIsDetectedAndRebuilt` deletes every pack file in the local repository, publishes another push, and asserts that the next sync ends in `Rebuilt` with a clean `fsck`.
 
@@ -199,7 +199,7 @@ An entry uploaded but not yet indexed is invisible to replicas (I2 from post 1):
 - **Corruption at the current version is undetected** until the next publication (section 5).
 - **One conditional GET per read** adds a store round trip to every fetch. We have no measurements of its cost in this repository, so we make no latency claim.
 - **Gossip has no authentication or membership protocol.** Peers are set statically with `SetPeers`. Because hints are not trusted this affects load, not correctness, but a hostile sender can induce conditional GETs.
-- **Rebuild cost is proportional to the number of entries after the snapshot.** Compaction bounds it, but we publish no measurements of rebuild time.
+- **Rebuild cost is proportional to the number of pointers in the index.** Compaction keeps that small, but we publish no measurements of rebuild time.
 - **Tests use in-process nodes** sharing a memory store, and UDP over loopback. Real network behaviour is not exercised.
 
-Previous: [post 2](02-atomic-publication-with-cas.md). Next: [post 4](04-testing-distributed-git-with-fault-injection.md).
+Previous: [post 2](02-atomic-publication-with-cas.md). Next: [post 4](04-testing-distributed-git-with-fault-injection.md). Post 5 covers the compaction that keeps rebuild short.

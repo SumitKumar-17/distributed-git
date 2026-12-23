@@ -1,6 +1,6 @@
 # Atomic publication with compare-and-swap
 
-*Halyard research notes, part 2 of 4*
+*Halyard research notes, part 2 of 5*
 
 **Abstract.** A push in Halyard is made durable in two steps. It first stages immutable objects that nobody can see, then publishes them with one compare-and-swap (CAS) on the repository's index object. We state the safety and idempotency properties this gives, sketch why they hold, and point to the code and tests that exercise them. The headline property is that if several pushes expect the same old value of a ref, at most one of them is published, and under an uncontended store exactly one is.
 
@@ -11,6 +11,8 @@
 ![Push flow](../diagrams/push-flow.svg)
 
 *Figure 1. The two phases of a push. Everything above the CAS is invisible to readers.*
+
+The step labels borrow the vocabulary of the article's step-through push figure (as recorded in `docs/research-notes.md`, section 9): PUSH, UPLOAD, GET, PUT. The article's figure also has LOCK and REF TXN steps, in which the node prepares a Git reference transaction on its local repository before the conditional PUT and commits it afterwards. Halyard does **not** do that yet. It validates expected old values against `index.refs` and applies refs locally after publication, which is equivalent for the linearization argument below (the CAS is the linearization point) but does not serialize same-node pushes through Git's ref locks. Design decision D14 plans the article-faithful variant, and the diagram draws those two steps as planned.
 
 **Stage** (`internal/wal/stage.go`) uploads two kinds of immutable object with deterministic keys:
 
@@ -32,10 +34,11 @@ The pack key is its content hash. The entry key is `repos/<repo>/wal/<id>.wal`, 
 
 ```go
 type Index struct {
-	Version   int               `json:"version"`
-	Repo      string            `json:"repo"`
-	LastSeq   uint64            `json:"last_seq"`
-	Snapshot  *SnapshotRef      `json:"snapshot,omitempty"`
+	Version int    `json:"version"`
+	Repo    string `json:"repo"`
+	LastSeq uint64 `json:"last_seq"`
+	// Frontier is the highest sequence covered by a compaction pointer.
+	Frontier  uint64            `json:"frontier"`
 	Entries   []Pointer         `json:"entries"`
 	Refs      map[string]string `json:"refs"`
 	RecentIDs []string          `json:"recent_ids"`
@@ -44,7 +47,7 @@ type Index struct {
 }
 ```
 
-`Refs` is the authoritative ref state as of `LastSeq`. Because the index carries it, validating a push's expected old values needs no log replay: it needs one read.
+`Entries` is a list of pointers, each naming one WAL entry. A push pointer covers exactly its `Seq`; a compaction pointer covers a range `[From, Seq]` (post 5). The pointers tile `[1, LastSeq]` without gaps, and publication always appends a push pointer at `LastSeq + 1`. `Refs` is the authoritative ref state as of `LastSeq`. Because the index carries it, validating a push's expected old values needs no log replay: it needs one read.
 
 ## 2. The publish loop
 
@@ -61,7 +64,11 @@ if err := cur.CheckRefs(e.RefUpdates); err != nil {
 }
 next := cur.clone()
 next.LastSeq++
-next.Entries = append(next.Entries, Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID)})
+ptr := Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID), Kind: string(e.Kind)}
+if e.Pack != nil {
+	ptr.Size = e.Pack.Size
+}
+next.Entries = append(next.Entries, ptr)
 ...
 nv, err := st.PutIf(ctx, key, b, ver)
 if err == nil {
@@ -108,13 +115,13 @@ Let the successive index states be `I0, I1, I2, ...`, where `Ik` is installed by
 
 **Corollary S2 (one winner per race).** Let `P` and `P'` both read the same state `I` and conflict, meaning both expect `old = A` for ref `r` and install different values. At most one of them succeeds, because both issue `PutIf` with `I`'s version and by (a) and (b) only one such write can succeed. The loser's retry reads a state in which `r` already holds the winner's value, so `CheckRefs` fails and it returns `*RefConflict`, unless `r` has since returned to `A`.
 
-The "unless" is real and worth stating. S1 is a statement about each ref's chain, not about the value `A` being unique forever. If a third publication moved `r` from `N1` back to `A`, a late `P'` expecting `A` would truthfully pass, because its precondition holds in the state it validated. That is correct behaviour (it is the usual compare-and-set ABA semantics on ref values), and Git itself behaves identically for `update-ref` with an old value. In the race test below the new values are distinct and nothing moves the ref back, so exactly one winner is the expected outcome.
+The "unless" is real: if a third publication moved `r` back to `A`, a late `P'` truthfully passes, because its precondition held in the state it validated. This is ordinary compare-and-set semantics, and Git's `update-ref` with an old value behaves the same way. In the race test below the new values are distinct and nothing moves the ref back, so exactly one winner is expected.
 
-**What this does not claim.** It does not say the winner is "best", only that CAS order picks one. It does not cover updates to different refs (those commute and both succeed, see section 4). It says nothing about local repositories: nodes apply refs locally only after publication, and the local state is derived (post 3).
+**What this does not claim.** It does not say the winner is "best". Updates to different refs commute and both succeed (section 4). Local repositories are derived state (post 3).
 
 ![Two pushes, one winner](../diagrams/cas-race.svg)
 
-*Figure 2. The CAS race. Push 2's `PutIf(V1)` fails with a precondition error, it reloads, and `CheckRefs` rejects it.*
+*Figure 2. The CAS race, labelled with the article's UPLOAD, RACE, CONFLICT, REFETCH, REBASE, RETRY, DONE where Halyard does the same thing. Push 2's conditional PUT fails, it refetches, and `CheckRefs` rejects it. If it had touched a different ref, its REBASE is simply building the next index from the fresh read (no pack is rewritten), then RETRY and DONE.*
 
 ### The test that exercises S1
 
@@ -142,7 +149,7 @@ for i, p := range idx.Entries {
 }
 ```
 
-A CAS loser whose refs are untouched simply retries on the new base. Its `CheckRefs` still passes, it appends at `last_seq + 1`, and the order of arrival becomes the order in the log. The bound on this is the retry budget: with `n` hot contenders on one key and 64 attempts, a contender can in principle starve, in which case `ErrTooManyRetries` is returned. Batching (design decision D6) is the intended remedy and is **not implemented**.
+Compaction is a second kind of writer on the same key. It changes `Entries` and `Frontier` but never `Refs` or `LastSeq`, so a push that loses a CAS to a compaction retries, passes `CheckRefs` again, and appends. Conversely, a compaction that loses to a push re-plans. Post 5 gives the argument. A CAS loser whose refs are untouched simply retries on the new base. Its `CheckRefs` still passes, it appends at `last_seq + 1`, and the order of arrival becomes the order in the log. A contender can in principle starve past the 64 attempt budget; batching (decision D6) is the intended remedy and is **not implemented**.
 
 ## 5. Failure atomicity: why the middle of a push is safe
 
@@ -156,7 +163,7 @@ Consider a crash or failure at each point of `refs.Manager.Commit`:
 | `PutIf` fails before landing | Same as above | None |
 | `PutIf` lands, response lost | Entry published | Visible, but the caller saw an error |
 
-The first four rows follow from I2 (visibility): objects not named by `index.json` are not part of the repository. The fifth row is the interesting one.
+The first four rows follow from I2 (visibility). The fifth is the interesting one.
 
 ## 6. Lost acknowledgements and idempotency
 
@@ -181,7 +188,7 @@ if idx.LastSeq != 1 {
 
 **Claim S3 (idempotent publication).** For a fixed entry id, any number of `Publish` calls, including retries after ambiguous failures, results in at most one log entry.
 
-*Sketch.* Entry ids are written into `Entries[].ID` at the same CAS that creates the entry, and the loop checks `hasID` on every fresh read before building a successor. If an earlier attempt's `PutIf` landed, every later read observes the id and returns `Duplicate`. If it did not land, the id is absent and the retry proceeds normally. The two cases are mutually exclusive by (a), so there is no interleaving that publishes twice. After compaction trims `Entries`, `RecentIDs` (last 256 ids) keeps the check alive; in that case `Duplicate` is reported with sequence 0 because the original sequence is no longer in the index. ∎
+*Sketch.* Entry ids are written into `Entries[].ID` at the same CAS that creates the entry, and the loop checks `hasID` on every fresh read before building a successor. If an earlier attempt's `PutIf` landed, every later read observes the id and returns `Duplicate`. If it did not land, the id is absent and the retry proceeds normally. The two cases are mutually exclusive by (a), so there is no interleaving that publishes twice. After compaction merges pointers, the original push ids no longer appear in `Entries` (a merged pointer carries the compaction entry's id), so `RecentIDs` (the last 256 published ids) keeps the check alive. In that case `Duplicate` is reported with sequence 0, because the original sequence is no longer a pointer of its own. A retry that arrives after more than 256 later publications can no longer be recognized by id, which bounds the idempotency window. ∎
 
 One caveat about what is tested and where the layers differ follows.
 
@@ -200,17 +207,15 @@ func alreadyApplied(rc *index.RefConflict, cmds []git.Command) bool {
 
 If the retry's `CheckRefs` fails because the ref already holds the very value the push wanted, the node treats the push as already applied and acknowledges it. This is correct for the common case, but it is a heuristic over ref values and not an id match: it inspects only the first command that matches the conflicting ref, and it cannot distinguish "my earlier attempt landed" from "someone else pushed the identical commit". Both outcomes leave the repository in the state the client asked for, so we consider the acknowledgement acceptable, but the sequence number is not reported (`Seq` is 0). There is no automated test of this path yet. The index-level idempotency (S3) is tested; the node-level retry is reasoned about, not tested, and the planned fault-injection suite is the place for it (post 4).
 
-## 7. Why not something heavier
+## 7. What the safety rests on
 
-A leader-based replicated log would give the same linearizable order. We avoid it for the reasons in post 1: no external lock service (decision D1) and no per-repository leader to elect. The price is that safety rests entirely on assumption (a). A store with weaker conditional writes would not just slow Halyard, it would break S1. Assumption (b) is also store-dependent: `docs/s3-notes.md` points out that single-part S3 ETags are an MD5 of the content, so a CAS cannot tell "unchanged" from "changed and changed back". The monotonic `last_seq` in the index is what guarantees consecutive versions differ. That is why the store contract has a shared conformance suite, and why the fault wrapper can inject errors but deliberately cannot make `PutIf` non-atomic.
+A leader-based replicated log would give the same linearizable order (post 1 explains why we avoid it). The price of delegating to the store is that safety rests entirely on assumption (a), and (b) is also store-dependent: `docs/s3-notes.md` points out that single-part S3 ETags are an MD5 of the content, so a CAS cannot tell "unchanged" from "changed and changed back". The monotonic `last_seq` guarantees consecutive index versions differ.
 
 ## 8. Limitations
 
 - **Safety is relative to the store's CAS.** The argument above is conditional on (a). The filesystem backend serializes CAS with a lock file. The S3 backend's own notes (`docs/s3-notes.md`) report that `TestS3CASRace` gave exactly one winner among 16 concurrent writers against a real MinIO and that older or other S3 compatible stores may ignore the conditional headers, so a new backend must pass that test before it is trusted.
-- **No batching.** One CAS per push, so per-repository throughput is bounded by round trip time.
-- **Retry budget.** Under extreme contention on one repository, `ErrTooManyRetries` is a real outcome.
-- **Garbage.** Losers and crashed pushes leave staged objects. `compaction.Collect` removes unreferenced entries (and their packs) older than a retention window, and leaves orphan packs alone. A push stalled longer than the retention window between stage and publish would be the one case to reason about carefully; we have no test for it.
-- **Node-level retry.** As above, relies on a heuristic and is untested directly.
+- **No batching, finite retry budget.** One CAS per push bounds per-repository throughput, and under extreme contention `ErrTooManyRetries` is a real outcome.
+- **Garbage.** Losers and crashed pushes leave staged objects. `compaction.Collect` removes unreferenced entries (and their packs) older than a retention window, and leaves orphan packs alone.
 - **Ref semantics.** `CheckRefs` treats the absent ref and the zero id as equal, which matches Git, but only exact-value checks are supported, with no ref-name locking beyond the value.
 
 Previous: [post 1](01-why-wal-on-object-storage.md). Next: [post 3](03-replicas-gossip-and-freshness.md).

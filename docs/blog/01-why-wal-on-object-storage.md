@@ -1,6 +1,6 @@
 # Why a write-ahead log on object storage
 
-*Halyard research notes, part 1 of 4*
+*Halyard research notes, part 1 of 5*
 
 **Abstract.** Git's data model is easy to replicate badly and hard to replicate cheaply. We study one point in the design space: keep every repository's durable truth as an append-only log of immutable objects in an object store, publish each push with a single compare-and-swap (CAS) on one small index object, and treat every local repository as a disposable cache that can be rebuilt from that log. This post states the problem, contrasts the approach with synchronous replica fan-out, and separates what the public article "Git at any scale" says from what Halyard designed on its own. Later posts cover the publication protocol, replica freshness, and fault-injection testing.
 
@@ -54,7 +54,7 @@ Honesty about provenance is a project rule (`AGENTS.md`, rule 2). `docs/research
 
 What the article states, in our paraphrase and per the notes:
 
-- A WAL in S3-compatible storage, one entry per push or batch, a separate WAL index object, and compacted packs.
+- A WAL in S3-compatible storage, one entry per push or batch, a separate WAL index object, and compacted packs. The article's compaction figure (as read by us, tag [V] in the notes) shows geometrically sized packs, a frontier, and compacted packs taking the place of the entries they cover; Halyard's compaction follows that shape, with the details in decision D15 being ours.
 - A push's packfile is written locally and uploaded in parallel, the WAL entry is a separate object, and uploading the entry does not publish it. (Halyard's `wal.Stage` uploads sequentially; parallelism is a possible optimization, not something we do.) Publication happens when the ref transaction is prepared and the index gets a pointer to the entry.
 - Any node may act as primary, WAL updates use atomic compare-and-swap on S3, and the practical primary is first in rendezvous order.
 - Replication is optimistic: a UDP packet after a push, then replicas pull from S3. Gossip is not required for correctness.
@@ -64,7 +64,7 @@ What the article does not specify (the [N] items), and which Halyard therefore h
 
 | Question | Halyard's answer | Where |
 |---|---|---|
-| Index format | One JSON object per repository holding sequence, entry pointers, authoritative refs, snapshot and recent ids | decision D3, `internal/index` |
+| Index format | One JSON object per repository holding sequence, entry pointers that tile the sequence range, a compaction frontier, authoritative refs and recent ids | decisions D3 and D15, `internal/index` |
 | How ref conflicts are resolved | Expected-old values checked against `index.refs` inside the CAS loop | D4 |
 | WAL entry encoding | JSON with a sha256 checksum over the canonical header | `internal/wal/entry.go` |
 | Gossip packet format | 18 byte header (magic `DG`, version, type, seq, three lengths) plus repo, node, etag | `internal/replication/gossip.go` |
@@ -83,7 +83,7 @@ Let a repository's durable state be the object `index.json` with version token `
 
 **I3 (linearization).** Changes to `index.json` are totally ordered by its version token, because the store's `PutIf` succeeds only against the current version. The sequence number of a publication is `last_seq + 1` of the index it was computed from, so sequence numbers are dense and gap-free.
 
-**I4 (derived state).** Any local repository is a function of `index.json` and `S`: replaying the snapshot and entries in index order yields refs equal to `index.refs`. A replica that disagrees is wrong by definition and is rebuilt, never reconciled.
+**I4 (derived state).** Any local repository is a function of `index.json` and `S`: replaying the index's pointers in order yields refs equal to `index.refs`. A replica that disagrees is wrong by definition and is rebuilt, never reconciled.
 
 I2 and I3 together give the safety property of the next post. I1 and I4 give the recovery story of post 3. Proof sketches are in those posts, where the relevant code is.
 
@@ -118,7 +118,7 @@ Memory and filesystem backends implement it and pass one shared conformance suit
 Stated plainly, as the roadmap's "Known gaps" section requires:
 
 - **Per-repository write throughput is bounded by CAS round trips.** All pushes to one repository funnel through one key. Decision D6 describes group commit to mitigate this; it is **not implemented**.
-- **The index grows until compaction runs.** `internal/compaction` folds the log prefix into a snapshot and trims `entries`, and `Collect` deletes unreferenced objects after a retention window, but compaction is a policy-triggered maintenance step, and we publish no data on how often it should run.
+- **The index grows until compaction runs.** `internal/compaction` merges runs of adjacent, similarly sized pointers into one compaction pointer (post 5), so a full restore replays few pointers, and `Collect` deletes unreferenced objects after a retention window. Compaction is a maintenance step with a tunable policy, and we publish no data on how well the default policy works.
 - **Some staging garbage is left alone on purpose.** `Collect` removes expired entries that the index does not reference (for example the loser of a CAS race) and the packs they referenced, but it deliberately skips a pack with no referring entry, since that may belong to a push between its pack upload and its entry upload.
 - **Trust in the store.** Linearizability of pushes is exactly as strong as the store's conditional write. A store with eventually consistent conditional writes would break I3.
 - **Read availability depends on the store.** A replica serves reads only after a successful freshness check, so an object store outage fails reads closed. The opt-in stale-read mode in decision D8 is not implemented.
