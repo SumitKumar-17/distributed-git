@@ -1,0 +1,57 @@
+# Design decisions
+
+Everything here is **our independent design**, not a claim about Cursor's implementation. Each entry: decision, alternatives, tradeoff.
+
+## D1. Object store contract: CAS on a single key
+
+The only coordination primitive is a compare-and-swap on one object: `PutIf(key, data, expectedVersion)` where version is the ETag (S3 `If-Match`, or `If-None-Match: *` for create). There are no multi-object transactions.
+- Alternative: external lock service (etcd). Rejected: adds a second source of truth the article avoids.
+- Tradeoff: all linearization funnels through one index object per repo, so push rate per repo is bounded by CAS round trip time. Batching (D6) mitigates.
+
+## D2. Two-step publication: persist, then publish
+
+A push first uploads immutable objects (pack, WAL entry). These are invisible. Publication is a CAS on the repo index that appends a pointer to the WAL entry. Anything uploaded but unpublished is garbage that a sweeper may delete after a grace period. Retried pushes reuse deterministic keys (content hash) so uploads are idempotent.
+
+## D3. Index format: JSON, one object per repo
+
+The index lists the latest snapshot, the ordered WAL entry pointers after it, and the compaction frontier. JSON for debuggability in a research project. Size bounded by compaction. Alternative: protobuf (smaller, faster); revisit if index size shows up in benchmarks.
+
+## D4. Reference state lives in the WAL, checked by the index CAS
+
+Each WAL entry carries the ref updates as `(ref, old, new)` triples. The index CAS provides the linearization point. A writer that loses the CAS refetches the index, replays new entries onto its view of refs, re-validates its expected old values, and either retries (if refs still match) or fails the push with a non-fast-forward style rejection. This gives "only one of A->B and A->C wins".
+
+## D5. Replicas apply entries by fetching the pack and running the ref update
+
+Replica apply is: download pack, `git index-pack`/unpack into the bare repo, apply ref updates with `git update-ref` using the recorded old values as a check. Apply is idempotent by sequence number; replicas persist `applied_seq` and the last index ETag.
+
+## D6. Batching
+
+A group-commit loop on each primary coalesces concurrent pushes to the same repo into a single WAL entry batch and one index CAS, when their ref updates do not conflict. Conflicting updates in a batch fail individually.
+
+## D7. Gossip is a hint
+
+UDP datagram: `{repo, seq, etag, node}` with a magic and version byte. Receivers dedupe by seq, ignore stale ones, and trigger an immediate catch-up. A periodic anti-entropy poll (conditional GET) runs regardless, so lost gossip only costs latency.
+
+## D8. Freshness before reads
+
+A replica serves a read only after a conditional GET against the index. 304 means serve. 200 means catch up first. If the object store is unreachable, reads fail closed by default, with an opt-in stale read mode that is reported in metrics and response headers.
+
+## D9. Compaction
+
+Primary only, triggered by WAL length or bytes. Steps: materialize at sequence N, produce a snapshot pack (`git repack -a -d` into one pack plus refs file), upload under a content hash key, then CAS the index to set `snapshot=N` and drop entries <= N from the pointer list. Raced pushes simply force a CAS retry that rebases onto the new index. Old WAL objects are deleted after a retention window, never before the index no longer references them.
+
+## D10. Placement
+
+Rendezvous (highest random weight) hashing of `repo_id` over healthy node ids gives a ranked list. Rank 0 is the preferred primary, ranks 1..R-1 are warm replicas. Placement is advisory. Correctness never depends on it.
+
+## D11. Local storage and Git
+
+Shell out to the upstream `git` binary (`receive-pack`, `upload-pack`, `index-pack`, `update-ref`, `repack`). No packfile parsing in Go.
+
+## D12. S3 client
+
+Minimal in-repo SigV4 client (about 200 lines) to avoid a heavy SDK dependency and to control conditional request headers precisely. MinIO for local runs.
+
+## D13. Testing the store
+
+A fault-injecting `Store` wrapper can fail, delay or crash at named points (before/after put, before/after CAS). Scenario tests use it deterministically.
