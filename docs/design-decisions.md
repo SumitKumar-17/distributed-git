@@ -55,3 +55,11 @@ Minimal in-repo SigV4 client (about 200 lines) to avoid a heavy SDK dependency a
 ## D13. Testing the store
 
 A fault-injecting `Store` wrapper can fail, delay or crash at named points (before/after put, before/after CAS). Scenario tests use it deterministically.
+
+## D14. Local reference transaction around the index CAS (planned, article-faithful)
+
+The article's push flow prepares a reference transaction on the local repo (locks the ref and verifies the old value), then conditionally updates the index, then commits (or aborts) the transaction. Git supports this directly with `git update-ref --stdin` (`start`, `prepare`, `commit`, `abort`). Our first implementation validates old values against `index.refs` and applies locally after publication, which is equivalent for correctness (the CAS is the linearization point) but does not serialize same-node pushes through git's ref locks. We will add prepare/commit/abort around the CAS so the local repo participates in the transaction as described, and test crash points between prepare and commit.
+
+## D15. Geometric compaction recorded in the log (planned, replaces D9 full snapshots)
+
+A full snapshot costs O(repository size) every time. The article's compaction figure shows geometrically sized packs with a moving frontier and compacted packs occupying log positions. We will keep the index as a list of pointers where a pointer covers a range of sequence numbers `[from, to]` with a pack and the ref values after `to`. Merge rule: while the last two pointers satisfy `size(prev) < 2 * size(next)`, merge them into one pointer whose pack holds the objects introduced in that range. Replicas apply pointers with `to > applied` in order, which is idempotent because packs only add objects; a pointer starting beyond `applied + 1` is a gap and forces a rebuild. Restore replays O(log n) packs. Deletion rules from D9 (retention window, only unreferenced objects) are unchanged.
