@@ -153,10 +153,16 @@ func mustEnv(t *testing.T, dir string, env []string, args ...string) string {
 }
 
 func tail(s string) string {
-	if len(s) > 3000 {
-		return "...\n" + s[len(s)-3000:]
+	lines := strings.Split(s, "\n")
+	if len(lines) > 25 {
+		lines = lines[len(lines)-25:]
 	}
-	return s
+	for i, l := range lines {
+		if len(l) > 200 {
+			lines[i] = l[:200] + "..."
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // newRepo creates a working repository on branch main whose origin is url.
@@ -295,4 +301,19 @@ func httpDo(t *testing.T, method, url string, hdr map[string]string, body []byte
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, b
+}
+
+func execCmd(dir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitEnv...)
+	return cmd
+}
+
+func writeRandomAt(t *testing.T, f *os.File, buf []byte, off int64) {
+	t.Helper()
+	rand.Read(buf)
+	if _, err := f.WriteAt(buf, off); err != nil {
+		t.Fatal(err)
+	}
 }
