@@ -1,0 +1,102 @@
+// Command storage-node runs one Halyard repository node.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/SumitKumar-17/distributed-git/internal/node"
+	"github.com/SumitKumar-17/distributed-git/internal/replication"
+	"github.com/SumitKumar-17/distributed-git/internal/scheduler"
+	"github.com/SumitKumar-17/distributed-git/internal/storage"
+)
+
+func main() {
+	name := flag.String("name", "n1", "node name")
+	listen := flag.String("listen", ":8080", "HTTP listen address")
+	advertise := flag.String("advertise", "", "advertised base URL (default http://localhost<listen>)")
+	gossipListen := flag.String("gossip", ":9090", "UDP gossip listen address")
+	gossipAdv := flag.String("gossip-advertise", "", "advertised gossip host:port")
+	data := flag.String("data", "/data", "local data directory")
+	coord := flag.String("coordinator", os.Getenv("DGIT_COORDINATOR"), "coordinator base URL")
+	antiEntropy := flag.Duration("anti-entropy", 2*time.Second, "periodic verification interval")
+	flag.Parse()
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+
+	st, err := storage.FromEnv(os.Getenv("DGIT_STORE"))
+	if err != nil {
+		log.Error("store", "err", err)
+		os.Exit(1)
+	}
+	n, err := node.New(node.Config{Name: *name, Store: st, DataDir: *data, Log: log})
+	if err != nil {
+		log.Error("node", "err", err)
+		os.Exit(1)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	g, err := replication.NewGossiper(*name, *gossipListen, n.HandleHint)
+	if err != nil {
+		log.Error("gossip", "err", err)
+		os.Exit(1)
+	}
+	go g.Run(ctx)
+	n.AttachGossip(ctx, g)
+	go n.RunAntiEntropy(ctx, *antiEntropy)
+
+	adv := *advertise
+	if adv == "" {
+		adv = "http://localhost" + *listen
+	}
+	if *coord != "" {
+		go register(ctx, log, n, g, *coord, scheduler.NodeInfo{Name: *name, HTTPAddr: adv, Gossip: *gossipAdv})
+	}
+	srv := &http.Server{Addr: *listen, Handler: n.Handler()}
+	go func() { <-ctx.Done(); srv.Shutdown(context.Background()) }()
+	log.Info("storage node listening", "name", *name, "addr", *listen, "gossip", g.Addr())
+	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		log.Error("serve", "err", err)
+		os.Exit(1)
+	}
+}
+
+// register heartbeats to the coordinator once a second and refreshes the
+// gossip peer set from it. A killed node stops heartbeating, which is how the
+// rest of the system learns it is gone.
+func register(ctx context.Context, log *slog.Logger, n *node.Node, g *replication.Gossiper, coord string, info scheduler.NodeInfo) {
+	cl := &http.Client{Timeout: 2 * time.Second}
+	base := strings.TrimRight(coord, "/")
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		if !n.Disabled() {
+			b, _ := json.Marshal(info)
+			if resp, err := cl.Post(base+"/api/heartbeat", "application/json", bytes.NewReader(b)); err == nil {
+				resp.Body.Close()
+			} else {
+				log.Warn("heartbeat failed", "err", err)
+			}
+			if resp, err := cl.Get(base + "/api/peers"); err == nil {
+				var peers map[string]string
+				if json.NewDecoder(resp.Body).Decode(&peers) == nil {
+					g.SetPeers(peers)
+				}
+				resp.Body.Close()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
