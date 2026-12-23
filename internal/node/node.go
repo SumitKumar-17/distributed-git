@@ -31,7 +31,9 @@ type Config struct {
 	DataDir      string
 	Log          *slog.Logger
 	MaxPushBytes int64
-	Index        index.Options
+	// ScrubEveryTicks runs an integrity scrub every N anti-entropy ticks (default 15).
+	ScrubEveryTicks int
+	Index           index.Options
 }
 
 type Node struct {
@@ -46,6 +48,7 @@ type Node struct {
 	gossip   *replication.Gossiper
 	pending  sync.Map // repo -> struct{}: coalesces concurrent hint-triggered syncs
 	known    sync.Map // repo -> struct{}: repos materialized here
+	lastUsed sync.Map // repo -> time.Time of last request
 
 	mu       sync.Mutex
 	disabled bool // simulated failure: reject all requests (used by test harness)
@@ -53,11 +56,11 @@ type Node struct {
 
 // Stats are process counters exposed in Prometheus text format.
 type Stats struct {
-	LagLastNanos, LagMaxNanos, LagSumNanos, LagCount                   atomic.Int64
-	HintsActed, AntiEntropyRuns                                        atomic.Int64
-	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh atomic.Int64
-	PushNanos, SyncNanos                                               atomic.Int64
-	Compactions, CompactionErrors, CompactNanos, ScrubRepairs          atomic.Int64
+	LagLastNanos, LagMaxNanos, LagSumNanos, LagCount                     atomic.Int64
+	HintsActed, AntiEntropyRuns                                          atomic.Int64
+	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh   atomic.Int64
+	PushNanos, SyncNanos                                                 atomic.Int64
+	Compactions, CompactionErrors, CompactNanos, ScrubRepairs, Evictions atomic.Int64
 }
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,3}$`)
@@ -105,6 +108,7 @@ func (n *Node) Fresh(ctx context.Context, repo string) (*git.Repo, error) {
 		n.Stats.Rebuilds.Add(1)
 	}
 	n.known.Store(repo, struct{}{})
+	n.touch(repo)
 	if res.Applied > 0 && !res.PublishedAt.IsZero() {
 		n.recordLag(time.Since(res.PublishedAt))
 	}

@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	. "github.com/SumitKumar-17/distributed-git/internal/testkit"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -67,5 +68,28 @@ func TestReadsAreFreshEvenWithoutGossip(t *testing.T) {
 	MustGit(t, t.TempDir(), "clone", "-q", c.URL("n2", "o/r"), dst)
 	if got := MustGit(t, dst, "rev-parse", "HEAD"); got != h {
 		t.Fatalf("stale read from n2: %s want %s", got, h)
+	}
+}
+
+func TestIdleRepositoryIsEvictedAndRematerialized(t *testing.T) {
+	c := NewCluster(t, storage.NewMemory(), "n1")
+	w := seedReplicas(t, c, "o/r", "n1")
+	h := Commit(t, w, "f", "1")
+	MustGit(t, w, "push", "-q", "origin", "main")
+	n := c.Nodes["n1"]
+	if got := n.EvictIdle(0); got != 1 {
+		t.Fatalf("evicted %d repos, want 1", got)
+	}
+	if _, err := os.Stat(n.Replica.Dir("o/r")); err == nil {
+		t.Fatal("local copy should be gone")
+	}
+	before := n.Stats.Rebuilds.Load()
+	dst := filepath.Join(t.TempDir(), "d")
+	MustGit(t, t.TempDir(), "clone", "-q", c.URL("n1", "o/r"), dst)
+	if MustGit(t, dst, "rev-parse", "HEAD") != h {
+		t.Fatal("rematerialized repo serves the wrong head")
+	}
+	if n.Stats.Rebuilds.Load() != before+1 {
+		t.Fatal("expected exactly one rematerialization")
 	}
 }

@@ -32,6 +32,7 @@ func main() {
 	compactEvery := flag.Duration("compact-every", 10*time.Second, "compaction check interval")
 	compactMin := flag.Int("compact-min-merge", 4, "adjacent same-tier WAL pointers that trigger a merge")
 	retention := flag.Duration("gc-retention", time.Hour, "keep unreferenced WAL objects at least this long")
+	evictIdle := flag.Duration("evict-idle", 30*time.Minute, "evict local repos idle this long (0 disables); they rematerialize on demand")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
@@ -56,6 +57,9 @@ func main() {
 	go g.Run(ctx)
 	n.AttachGossip(ctx, g)
 	go n.RunAntiEntropy(ctx, *antiEntropy)
+	if *evictIdle > 0 {
+		go n.RunEviction(ctx, *evictIdle, *evictIdle/4)
+	}
 
 	adv := *advertise
 	if adv == "" {

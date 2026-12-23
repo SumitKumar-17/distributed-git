@@ -58,11 +58,13 @@ func (n *Node) HandleHint(h replication.Hint) {
 func (n *Node) RunAntiEntropy(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	tick := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			tick++
 			if n.Disabled() {
 				continue
 			}
@@ -70,6 +72,12 @@ func (n *Node) RunAntiEntropy(ctx context.Context, every time.Duration) {
 				n.Stats.AntiEntropyRuns.Add(1)
 				if _, err := n.Fresh(ctx, k.(string)); err != nil && ctx.Err() == nil {
 					n.log.Warn("anti-entropy failed", "repo", k, "err", err)
+				}
+				// A 304 proves currency, not disk integrity, so also scrub now and then.
+				if tick%n.scrubEvery() == 0 {
+					if _, err := n.Scrub(ctx, k.(string)); err != nil && ctx.Err() == nil {
+						n.log.Warn("scrub failed", "repo", k, "err", err)
+					}
 				}
 				return ctx.Err() == nil
 			})
@@ -106,4 +114,55 @@ func (n *Node) Scrub(ctx context.Context, repo string) (rebuilt bool, err error)
 	n.Stats.Rebuilds.Add(1)
 	n.Stats.ScrubRepairs.Add(1)
 	return true, nil
+}
+
+func (n *Node) scrubEvery() int {
+	if n.Cfg.ScrubEveryTicks > 0 {
+		return n.Cfg.ScrubEveryTicks
+	}
+	return 15
+}
+
+// touch records read or write activity for idle eviction.
+func (n *Node) touch(repo string) { n.lastUsed.Store(repo, time.Now()) }
+
+// RunEviction removes local copies of repositories idle for longer than
+// idle. They are rematerialized from the WAL on the next request, which is
+// what lets a node hold only a warm cache of its repositories.
+func (n *Node) RunEviction(ctx context.Context, idle, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		n.EvictIdle(idle)
+	}
+}
+
+// EvictIdle evicts repositories idle for at least idle and returns the count.
+func (n *Node) EvictIdle(idle time.Duration) int {
+	evicted := 0
+	n.known.Range(func(k, _ any) bool {
+		repo := k.(string)
+		v, ok := n.lastUsed.Load(repo)
+		if ok && time.Since(v.(time.Time)) < idle {
+			return true
+		}
+		if n.inflight.Load() > 0 {
+			return true
+		}
+		unlock := n.Replica.Lock(repo)
+		defer unlock()
+		if err := n.Replica.Evict(repo); err == nil {
+			n.known.Delete(repo)
+			n.lastUsed.Delete(repo)
+			n.Stats.Evictions.Add(1)
+			evicted++
+		}
+		return true
+	})
+	return evicted
 }
