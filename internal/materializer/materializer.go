@@ -111,20 +111,21 @@ func (r *Replica) Sync(ctx context.Context, repo string) (*git.Repo, SyncResult,
 		st = State{} // no local repo means any recorded state is meaningless
 		lr = nil
 	}
-	have := st.ETag
 	if lr == nil {
-		have = ""
+		// No local repository: unconditional read, then build from scratch.
+		idx, ver, err := index.Load(ctx, r.Store, repo)
+		if err != nil {
+			return nil, res, err
+		}
+		return r.rebuild(ctx, repo, idx, ver, start)
 	}
-	idx, ver, nm, err := index.LoadIfChanged(ctx, r.Store, repo, have)
+	idx, ver, nm, err := index.LoadIfChanged(ctx, r.Store, repo, st.ETag)
 	if err != nil {
 		return nil, res, err
 	}
 	if nm {
 		res.Fresh, res.Seq, res.Duration = true, st.AppliedSeq, time.Since(start)
 		return lr, res, nil
-	}
-	if lr == nil {
-		return r.rebuild(ctx, repo, idx, ver, start)
 	}
 	if idx.LastSeq < st.AppliedSeq {
 		r.Log.Warn("replica ahead of index, rebuilding", "repo", repo, "applied", st.AppliedSeq, "last_seq", idx.LastSeq)

@@ -1,0 +1,195 @@
+// Package node is a storage node: it serves the Git smart HTTP protocol from
+// a disposable local repository and routes every write through the WAL and
+// index so that object storage remains the source of truth.
+package node
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"regexp"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/SumitKumar-17/distributed-git/internal/git"
+	"github.com/SumitKumar-17/distributed-git/internal/index"
+	"github.com/SumitKumar-17/distributed-git/internal/materializer"
+	"github.com/SumitKumar-17/distributed-git/internal/refs"
+	"github.com/SumitKumar-17/distributed-git/internal/storage"
+	"github.com/SumitKumar-17/distributed-git/internal/wal"
+)
+
+type Config struct {
+	Name         string
+	Store        storage.Store
+	DataDir      string
+	Log          *slog.Logger
+	MaxPushBytes int64
+	Index        index.Options
+}
+
+type Node struct {
+	Cfg     Config
+	Replica *materializer.Replica
+	Refs    *refs.Manager
+	Stats   Stats
+	log     *slog.Logger
+
+	mu       sync.Mutex
+	disabled bool // simulated failure: reject all requests (used by test harness)
+}
+
+// Stats are process counters exposed in Prometheus text format.
+type Stats struct {
+	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh atomic.Int64
+	PushNanos, SyncNanos                                               atomic.Int64
+}
+
+var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,3}$`)
+
+// ValidRepo rejects names that could escape the data directory.
+func ValidRepo(name string) bool {
+	return repoRe.MatchString(name) && !regexp.MustCompile(`(^|/)\.\.?(/|$)`).MatchString(name)
+}
+
+func New(cfg Config) (*Node, error) {
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	if cfg.MaxPushBytes == 0 {
+		cfg.MaxPushBytes = 1 << 30
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
+		return nil, err
+	}
+	log := cfg.Log.With("node", cfg.Name)
+	n := &Node{Cfg: cfg, log: log}
+	n.Replica = materializer.New(cfg.Store, cfg.DataDir, log)
+	n.Refs = &refs.Manager{Store: cfg.Store, Node: cfg.Name, Index: cfg.Index}
+	return n, nil
+}
+
+// SetDisabled makes the node reject traffic, simulating a dead process.
+func (n *Node) SetDisabled(v bool) { n.mu.Lock(); n.disabled = v; n.mu.Unlock() }
+func (n *Node) Disabled() bool     { n.mu.Lock(); defer n.mu.Unlock(); return n.disabled }
+
+// Fresh brings the local repo up to date with the index (the pre-read check).
+func (n *Node) Fresh(ctx context.Context, repo string) (*git.Repo, error) {
+	unlock := n.Replica.Lock(repo)
+	defer unlock()
+	lr, res, err := n.Replica.Sync(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	n.Stats.Syncs.Add(1)
+	n.Stats.SyncNanos.Add(int64(res.Duration))
+	if res.Fresh {
+		n.Stats.Fresh.Add(1)
+	}
+	if res.Rebuilt {
+		n.Stats.Rebuilds.Add(1)
+	}
+	return lr, nil
+}
+
+// PushResult is the per-ref outcome of a push.
+type PushResult struct {
+	Failed    map[string]string // ref -> reason
+	UnpackErr string
+	Seq       uint64
+}
+
+// Push ingests a pack, durably stages and publishes the ref updates, then
+// applies them locally. cmds are validated against the published index by CAS.
+func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack []byte) (*PushResult, error) {
+	start := time.Now()
+	defer func() { n.Stats.PushNanos.Add(int64(time.Since(start))) }()
+	n.Stats.Pushes.Add(1)
+	res := &PushResult{Failed: map[string]string{}}
+
+	// 1. Fresh local view so thin packs resolve against current objects.
+	lr, err := n.Fresh(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	// 2. Ingest the pack locally (completes thin packs) and verify connectivity.
+	var fixed []byte
+	if len(pack) > 0 {
+		path, err := lr.IndexPack(ctx, bytesReader(pack))
+		if err != nil {
+			res.UnpackErr = "index-pack failed"
+			n.log.Warn("unpack failed", "repo", repo, "err", err)
+			return res, nil
+		}
+		if fixed, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+	}
+	var updates []wal.RefUpdate
+	var tips []string
+	for _, c := range cmds {
+		updates = append(updates, wal.RefUpdate{Ref: c.Ref, Old: c.Old, New: c.New})
+		if !wal.IsZero(c.New) {
+			tips = append(tips, c.New)
+		}
+	}
+	if err := lr.CheckConnected(ctx, tips); err != nil {
+		res.UnpackErr = "missing necessary objects"
+		return res, nil
+	}
+	// 3. Durable staging and atomic publication (the acknowledgement point).
+	id, err := newID()
+	if err != nil {
+		return nil, err
+	}
+	r, err := n.Refs.Commit(ctx, refs.Request{Repo: repo, ID: id, Pack: fixed, Updates: updates})
+	if err != nil {
+		var rc *index.RefConflict
+		if errors.As(err, &rc) {
+			if alreadyApplied(rc, cmds) {
+				// A retried push whose first attempt was published but not acknowledged.
+				res.Seq = 0
+				n.log.Info("push already applied", "repo", repo, "ref", rc.Ref)
+			} else {
+				n.Stats.PushConflicts.Add(1)
+				for _, c := range cmds {
+					res.Failed[c.Ref] = "stale info: ref was updated concurrently"
+				}
+				return res, nil
+			}
+		} else {
+			n.Stats.PushErrors.Add(1)
+			return nil, err
+		}
+	} else {
+		res.Seq = r.Seq
+	}
+	// 4. Apply locally. Failure here does not undo the acknowledged push: the
+	// next Fresh() call repairs the replica from the log.
+	if _, err := n.Fresh(ctx, repo); err != nil {
+		n.log.Warn("post-publish local apply failed", "repo", repo, "err", err)
+	}
+	return res, nil
+}
+
+func alreadyApplied(rc *index.RefConflict, cmds []git.Command) bool {
+	for _, c := range cmds {
+		if c.Ref == rc.Ref {
+			return rc.Have == c.New
+		}
+	}
+	return false
+}
+
+func newID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("node: id: %w", err)
+	}
+	return "push-" + hex.EncodeToString(b[:]), nil
+}

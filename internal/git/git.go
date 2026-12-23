@@ -37,7 +37,7 @@ func Init(ctx context.Context, dir string) (*Repo, error) {
 		return nil, err
 	}
 	r := &Repo{Dir: dir}
-	if _, err := r.run(ctx, nil, "init", "--bare", "-q", "."); err != nil {
+	if _, err := r.run(ctx, nil, "init", "--bare", "-q", "--initial-branch=main", "."); err != nil {
 		return nil, err
 	}
 	for _, kv := range [][2]string{{"gc.auto", "0"}, {"receive.autogc", "false"}, {"uploadpack.allowAnySHA1InWant", "false"}, {"core.logAllRefUpdates", "false"}} {
