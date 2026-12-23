@@ -156,8 +156,15 @@ func (n *Node) receivePack(w http.ResponseWriter, r *http.Request, repo string) 
 	// then read once, preallocated when the length is known, rather than
 	// buffered and copied again.
 	hdr, err := git.ReadReceivePackHeader(rd)
-	if err != nil || len(hdr.Commands) == 0 {
+	if err != nil {
 		bodyError(w, err, "bad receive-pack request")
+		return
+	}
+	if len(hdr.Commands) == 0 {
+		// Git sends a bare "0000" probe before a chunked push, to learn
+		// whether authentication is needed. Nothing to do: answer 200.
+		noCache(w)
+		w.Header().Set("Content-Type", "application/x-git-receive-pack-result")
 		return
 	}
 	var pb bytes.Buffer
