@@ -1,0 +1,2212 @@
+{
+  "schema_version": 1,
+  "name": "scaling-quick",
+  "started_at": "2026-12-23T06:31:18Z",
+  "finished_at": "2026-12-23T06:43:27Z",
+  "meta": {
+    "git_commit": "3af8c4e99e84bd05a6aa0ad1e298bc25cce806df",
+    "git_dirty": true,
+    "git_dirty_paths": [
+      "dashboard/app/architecture/page.tsx",
+      "dashboard/lib/scenes-article.ts",
+      "simulation/sim/tpc.go",
+      "simulation/sim/wal.go",
+      "tests/compat/clone_modes_test.go",
+      "tests/compat/protocol_test.go",
+      "tests/compat/scale_test.go",
+      "benchmarks/.work/",
+      "benchmarks/results/",
+      "formal/",
+      "internal/chaos/checker_test.go",
+      "internal/chaos/checks.go",
+      "internal/chaos/cluster.go",
+      "internal/chaos/linearizable.go",
+      "internal/chaos/mutants.go",
+      "internal/chaos/report.go",
+      "internal/chaos/workload.go",
+      "simulation/cmd/",
+      "simulation/exp/",
+      "simulation/plot/",
+      "simulation/sim/calibrate.go",
+      "simulation/sim/config.go",
+      "simulation/sim/lag.go",
+      "simulation/sim/reads.go",
+      "simulation/sim/reads_test.go",
+      "simulation/sim/validate.go",
+      "simulation/sim/validate_test.go",
+      "tests/concurrency/"
+    ],
+    "go_version": "go1.27.4-X:nodwarf5",
+    "git_version": "2.56.1",
+    "cpu_model": "Intel(R) Core(TM) i5-6300U CPU @ 2.40GHz",
+    "cpu_cores": 4,
+    "ram_total_mb": 15872,
+    "ram_available_mb_at_start": 7576,
+    "loadavg_1m_at_start": 12.37,
+    "loadavg_1m_at_end": 13.19,
+    "exploratory_contended": true,
+    "exploratory_reason": "1 minute load average was 12.4 at start and 13.2 at end on 4 cores (threshold 4): other processes competed for CPU, treat as exploratory",
+    "kernel": "7.3.4-arch1-2",
+    "os": "linux",
+    "arch": "amd64",
+    "workdir_filesystem": "ext4",
+    "workdir_device": "/dev/sda6",
+    "disk_type": "ssd/nvme (non-rotational)",
+    "disk_model": "Crucial_CT525MX3"
+  },
+  "config": {
+    "profile": "quick",
+    "flags": {
+      "anti-entropy": "100ms",
+      "charts-from": "",
+      "charts-out": "benchmarks/results/charts",
+      "drop-caches": "false",
+      "experiment": "scaling",
+      "gc-writers": "",
+      "name": "scaling-quick",
+      "only": "",
+      "out": "benchmarks/results",
+      "profile": "quick",
+      "quorum": "all",
+      "replicas": "3",
+      "reps": "3",
+      "scale-put-high": "40ms",
+      "scale-put-low": "5ms",
+      "scale-replicas": "",
+      "scale-sync-latency": "5ms",
+      "scale-warm": "1s",
+      "scale-window": "0s",
+      "scenarios-s3": "false",
+      "seed": "1",
+      "sim-replica-latency": "",
+      "sim-s3-latency": "",
+      "skip-scenarios": "false",
+      "warmup": "1",
+      "workdir": "/home/sumitk/Desktop/testing/distributed-git/benchmarks/.work"
+    },
+    "seed": 1,
+    "repetitions": 3,
+    "warmup_repetitions": 1,
+    "cache_policy": "warm: page cache not dropped; every point builds a fresh cluster. One discarded warmup repetition per point.",
+    "page_cache_dropped_between_reps": false,
+    "sync_replica_quorum": "all",
+    "sync_replica_count": 0,
+    "client_git_protocol": "git protocol v0 over HTTP, all systems",
+    "systems": [
+      {
+        "id": "halyard-sim-put5ms",
+        "kind": "halyard",
+        "description": "Halyard nodes sharing a filesystem object store. SIMULATED low latency PUTs: 5ms injected on put and putif (a model parameter, not a claim about any S3 tier).",
+        "simulated": true,
+        "sim_latency_ms": 5,
+        "backend": "fs"
+      },
+      {
+        "id": "halyard-sim-put40ms",
+        "kind": "halyard",
+        "description": "Halyard nodes sharing a filesystem object store. SIMULATED high latency PUTs: 40ms injected on put and putif (a model parameter, not a claim about any S3 tier).",
+        "simulated": true,
+        "sim_latency_ms": 40,
+        "backend": "fs"
+      },
+      {
+        "id": "sync-replica",
+        "kind": "sync-replica",
+        "description": "Synchronous all-replica design, no simulated latency, reads spread over replicas.",
+        "simulated": false,
+        "sim_latency_ms": 0
+      },
+      {
+        "id": "sync-replica-sim5ms",
+        "kind": "sync-replica",
+        "description": "Synchronous all-replica design with SIMULATED 5ms one-way delay to each remote replica.",
+        "simulated": true,
+        "sim_latency_ms": 5
+      }
+    ],
+    "minio_status": ""
+  },
+  "workloads": null,
+  "runs": null,
+  "scenarios": {
+    "wal_persistence": null,
+    "replication_lag": null,
+    "recovery": null,
+    "compaction": {
+      "status": ""
+    }
+  },
+  "scaling": {
+    "replica_counts": [
+      1,
+      2,
+      4
+    ],
+    "window_warmup_seconds": 1,
+    "window_seconds": 3,
+    "push_clients": 6,
+    "clone_clients_per_replica": 2,
+    "repo": "small repository (50 files of 1 KiB); pushes are one-file commits to per-client branches, clones are bare clones of main",
+    "series": [
+      {
+        "system": {
+          "id": "halyard-sim-put5ms",
+          "kind": "halyard",
+          "description": "Halyard nodes sharing a filesystem object store. SIMULATED low latency PUTs: 5ms injected on put and putif (a model parameter, not a claim about any S3 tier).",
+          "simulated": true,
+          "sim_latency_ms": 5,
+          "backend": "fs"
+        },
+        "points": [
+          {
+            "replicas": 1,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "cas_conflicts_per_push": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 2,
+                "min": 2,
+                "max": 2,
+                "mean": 2,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 1160,
+                "min": 1060,
+                "max": 1200,
+                "mean": 1140,
+                "stddev": 72.11102550927978
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 98.70530209617756,
+                "min": 98.46907532149419,
+                "max": 98.83364027010437,
+                "mean": 98.6693392292587,
+                "stddev": 0.1849240284185734
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 96.94171956145412,
+                "min": 96.63259170174383,
+                "max": 98.53715623171445,
+                "mean": 97.3704891649708,
+                "stddev": 1.022117430572649
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 12.45,
+                "min": 11.91,
+                "max": 12.98,
+                "mean": 12.446666666666667,
+                "stddev": 0.5350077881053074
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 323.686,
+                "min": 303.72450000000003,
+                "max": 323.893,
+                "mean": 317.10116666666664,
+                "stddev": 11.584995493453269
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 460.1194,
+                "min": 359.886,
+                "max": 797.6286,
+                "mean": 539.2113333333333,
+                "stddev": 229.33882445520064
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 1060,
+                "min": 1060,
+                "max": 1200,
+                "mean": 1106.6666666666667,
+                "stddev": 80.82903768654761
+              },
+              "putif_attempts_per_push": {
+                "n": 3,
+                "median": 0.8309859154929577,
+                "min": 0.7023809523809523,
+                "max": 0.8461538461538461,
+                "mean": 0.7931735713425855,
+                "stddev": 0.07899361539749652
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 59,
+                "min": 59,
+                "max": 66,
+                "mean": 61.333333333333336,
+                "stddev": 4.041451884327381
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 1160,
+                "cpu_util_clone_pct": 98.70530209617756,
+                "cpu_util_push_pct": 98.53715623171445,
+                "loadavg_1m": 12.45,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 323.893,
+                "push_p95_ms": 797.6286,
+                "pushes_per_min": 1060,
+                "putif_attempts_per_push": 0.8309859154929577,
+                "putif_calls": 59
+              },
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 1060,
+                "cpu_util_clone_pct": 98.46907532149419,
+                "cpu_util_push_pct": 96.63259170174383,
+                "loadavg_1m": 12.98,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 303.72450000000003,
+                "push_p95_ms": 359.886,
+                "pushes_per_min": 1200,
+                "putif_attempts_per_push": 0.7023809523809523,
+                "putif_calls": 59
+              },
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 1200,
+                "cpu_util_clone_pct": 98.83364027010437,
+                "cpu_util_push_pct": 96.94171956145412,
+                "loadavg_1m": 11.91,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 323.686,
+                "push_p95_ms": 460.1194,
+                "pushes_per_min": 1060,
+                "putif_attempts_per_push": 0.8461538461538461,
+                "putif_calls": 66
+              }
+            ]
+          },
+          {
+            "replicas": 2,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 10,
+                "min": 9,
+                "max": 10,
+                "mean": 9.666666666666666,
+                "stddev": 0.5773502691896257
+              },
+              "cas_conflicts_per_push": {
+                "n": 3,
+                "median": 0.2647058823529412,
+                "min": 0.23809523809523808,
+                "max": 0.29411764705882354,
+                "mean": 0.26563958916900093,
+                "stddev": 0.028022873386477916
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 4,
+                "min": 4,
+                "max": 4,
+                "mean": 4,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 800,
+                "min": 760,
+                "max": 1120,
+                "mean": 893.3333333333334,
+                "stddev": 197.3153144926499
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.94128009395185,
+                "max": 100,
+                "mean": 99.98042669798394,
+                "stddev": 0.033901953563691134
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 99.94219653179191,
+                "min": 99.71925884334644,
+                "max": 100,
+                "mean": 99.88715179171278,
+                "stddev": 0.14824419657301544
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 12.94,
+                "min": 12.92,
+                "max": 13.84,
+                "mean": 13.233333333333334,
+                "stddev": 0.5254839039716949
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 650.3605,
+                "min": 576.143,
+                "max": 752.032,
+                "mean": 659.5118333333334,
+                "stddev": 88.30087913822452
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 1242.15305,
+                "min": 822.45265,
+                "max": 1506.4125499999998,
+                "mean": 1190.3394166666667,
+                "stddev": 344.9112576466637
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 480,
+                "min": 440,
+                "max": 560,
+                "mean": 493.3333333333333,
+                "stddev": 61.10100926607787
+              },
+              "putif_attempts_per_push": {
+                "n": 3,
+                "median": 1.2058823529411764,
+                "min": 1.1904761904761905,
+                "max": 1.2647058823529411,
+                "mean": 1.2203548085901026,
+                "stddev": 0.039173980757793034
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 43,
+                "min": 41,
+                "max": 50,
+                "mean": 44.666666666666664,
+                "stddev": 4.725815626252609
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 10,
+                "cas_conflicts_per_push": 0.23809523809523808,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 760,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.71925884334644,
+                "loadavg_1m": 12.94,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 576.143,
+                "push_p95_ms": 822.45265,
+                "pushes_per_min": 480,
+                "putif_attempts_per_push": 1.1904761904761905,
+                "putif_calls": 50
+              },
+              {
+                "cas_conflicts": 9,
+                "cas_conflicts_per_push": 0.2647058823529412,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 1120,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.94219653179191,
+                "loadavg_1m": 12.92,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 752.032,
+                "push_p95_ms": 1506.4125499999998,
+                "pushes_per_min": 440,
+                "putif_attempts_per_push": 1.2058823529411764,
+                "putif_calls": 41
+              },
+              {
+                "cas_conflicts": 10,
+                "cas_conflicts_per_push": 0.29411764705882354,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 800,
+                "cpu_util_clone_pct": 99.94128009395185,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 13.84,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 650.3605,
+                "push_p95_ms": 1242.15305,
+                "pushes_per_min": 560,
+                "putif_attempts_per_push": 1.2647058823529411,
+                "putif_calls": 43
+              }
+            ]
+          },
+          {
+            "replicas": 4,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 4,
+                "min": 0,
+                "max": 6,
+                "mean": 3.3333333333333335,
+                "stddev": 3.0550504633038935
+              },
+              "cas_conflicts_per_push": {
+                "n": 3,
+                "median": 0.15,
+                "min": 0,
+                "max": 0.2222222222222222,
+                "mean": 0.12407407407407407,
+                "stddev": 0.11335693290965104
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 8,
+                "min": 8,
+                "max": 8,
+                "mean": 8,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 760,
+                "min": 680,
+                "max": 940,
+                "mean": 793.3333333333334,
+                "stddev": 133.16656236958787
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 100,
+                "max": 100,
+                "mean": 100,
+                "stddev": 0
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.72436604189636,
+                "max": 100,
+                "mean": 99.90812201396545,
+                "stddev": 0.15913733990893858
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 18.86,
+                "min": 16.52,
+                "max": 19.89,
+                "mean": 18.423333333333332,
+                "stddev": 1.7269143966431384
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 1319.531,
+                "min": 621.481,
+                "max": 1902.239,
+                "mean": 1281.0836666666667,
+                "stddev": 641.244034452823
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 1530.9755,
+                "min": 976.4104,
+                "max": 2216.4598499999997,
+                "mean": 1574.61525,
+                "stddev": 621.1754828117191
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 220,
+                "min": 200,
+                "max": 580,
+                "mean": 333.3333333333333,
+                "stddev": 213.85353243127253
+              },
+              "putif_attempts_per_push": {
+                "n": 3,
+                "median": 1.15,
+                "min": 1,
+                "max": 1.2222222222222223,
+                "mean": 1.124074074074074,
+                "stddev": 0.11335693290965107
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 22,
+                "min": 16,
+                "max": 46,
+                "mean": 28,
+                "stddev": 15.874507866387544
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 760,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 16.52,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1902.239,
+                "push_p95_ms": 2216.4598499999997,
+                "pushes_per_min": 200,
+                "putif_attempts_per_push": 1,
+                "putif_calls": 16
+              },
+              {
+                "cas_conflicts": 4,
+                "cas_conflicts_per_push": 0.2222222222222222,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 680,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 19.89,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1319.531,
+                "push_p95_ms": 1530.9755,
+                "pushes_per_min": 220,
+                "putif_attempts_per_push": 1.2222222222222223,
+                "putif_calls": 22
+              },
+              {
+                "cas_conflicts": 6,
+                "cas_conflicts_per_push": 0.15,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 940,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.72436604189636,
+                "loadavg_1m": 18.86,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 621.481,
+                "push_p95_ms": 976.4104,
+                "pushes_per_min": 580,
+                "putif_attempts_per_push": 1.15,
+                "putif_calls": 46
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "system": {
+          "id": "halyard-sim-put40ms",
+          "kind": "halyard",
+          "description": "Halyard nodes sharing a filesystem object store. SIMULATED high latency PUTs: 40ms injected on put and putif (a model parameter, not a claim about any S3 tier).",
+          "simulated": true,
+          "sim_latency_ms": 40,
+          "backend": "fs"
+        },
+        "points": [
+          {
+            "replicas": 1,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "cas_conflicts_per_push": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 2,
+                "min": 2,
+                "max": 2,
+                "mean": 2,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 440,
+                "min": 320,
+                "max": 840,
+                "mean": 533.3333333333334,
+                "stddev": 272.27437142216183
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.7005988023952,
+                "max": 100,
+                "mean": 99.90019960079842,
+                "stddev": 0.17285936203282434
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 99.95203836930455,
+                "min": 99.77728285077951,
+                "max": 100,
+                "mean": 99.90977374002802,
+                "stddev": 0.1172196924801319
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 17.56,
+                "min": 17.21,
+                "max": 18.29,
+                "mean": 17.686666666666664,
+                "stddev": 0.5510293398117133
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 1006.336,
+                "min": 806.391,
+                "max": 1442.7635,
+                "mean": 1085.1634999999999,
+                "stddev": 325.42713586339113
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 1143.1231,
+                "min": 894.7592,
+                "max": 1518.3406,
+                "mean": 1185.4076333333333,
+                "stddev": 313.93379385772306
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 460,
+                "min": 240,
+                "max": 480,
+                "mean": 393.3333333333333,
+                "stddev": 133.16656236958787
+              },
+              "putif_attempts_per_push": {
+                "n": 3,
+                "median": 0.7333333333333333,
+                "min": 0.5555555555555556,
+                "max": 0.8333333333333334,
+                "mean": 0.7074074074074074,
+                "stddev": 0.14069199935720428
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 20,
+                "min": 15,
+                "max": 22,
+                "mean": 19,
+                "stddev": 3.605551275463989
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 840,
+                "cpu_util_clone_pct": 99.7005988023952,
+                "cpu_util_push_pct": 99.95203836930455,
+                "loadavg_1m": 18.29,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1006.336,
+                "push_p95_ms": 1143.1231,
+                "pushes_per_min": 460,
+                "putif_attempts_per_push": 0.7333333333333333,
+                "putif_calls": 22
+              },
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 320,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 17.56,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1442.7635,
+                "push_p95_ms": 1518.3406,
+                "pushes_per_min": 240,
+                "putif_attempts_per_push": 0.8333333333333334,
+                "putif_calls": 15
+              },
+              {
+                "cas_conflicts": 0,
+                "cas_conflicts_per_push": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 440,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.77728285077951,
+                "loadavg_1m": 17.21,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 806.391,
+                "push_p95_ms": 894.7592,
+                "pushes_per_min": 480,
+                "putif_attempts_per_push": 0.5555555555555556,
+                "putif_calls": 20
+              }
+            ]
+          },
+          {
+            "replicas": 2,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 9,
+                "min": 7,
+                "max": 9,
+                "mean": 8.333333333333334,
+                "stddev": 1.1547005383792517
+              },
+              "cas_conflicts_per_push": {
+                "n": 3,
+                "median": 0.5,
+                "min": 0.4117647058823529,
+                "max": 0.5,
+                "mean": 0.4705882352941176,
+                "stddev": 0.05094267081084934
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 4,
+                "min": 4,
+                "max": 4,
+                "mean": 4,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 660,
+                "min": 320,
+                "max": 1100,
+                "mean": 693.3333333333334,
+                "stddev": 391.06691669499907
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.93891264508247,
+                "max": 100,
+                "mean": 99.97963754836083,
+                "stddev": 0.03526880080571952
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 100,
+                "max": 100,
+                "mean": 100,
+                "stddev": 0
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 17.92,
+                "min": 17.91,
+                "max": 17.97,
+                "mean": 17.933333333333334,
+                "stddev": 0.032145502536642126
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 1630.234,
+                "min": 1521.7440000000001,
+                "max": 1888.642,
+                "mean": 1680.2066666666667,
+                "stddev": 188.48471068320987
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 2007.066,
+                "min": 1663.9215,
+                "max": 2243.6358999999998,
+                "mean": 1971.5411333333334,
+                "stddev": 291.48534869801483
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 220,
+                "min": 200,
+                "max": 220,
+                "mean": 213.33333333333334,
+                "stddev": 11.547005383792515
+              },
+              "putif_attempts_per_push": {
+                "n": 3,
+                "median": 1.3888888888888888,
+                "min": 1.2941176470588236,
+                "max": 1.3888888888888888,
+                "mean": 1.3572984749455337,
+                "stddev": 0.054716201982023295
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 25,
+                "min": 22,
+                "max": 25,
+                "mean": 24,
+                "stddev": 1.7320508075688772
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 7,
+                "cas_conflicts_per_push": 0.4117647058823529,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 1100,
+                "cpu_util_clone_pct": 99.93891264508247,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 17.97,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1888.642,
+                "push_p95_ms": 2007.066,
+                "pushes_per_min": 220,
+                "putif_attempts_per_push": 1.2941176470588236,
+                "putif_calls": 22
+              },
+              {
+                "cas_conflicts": 9,
+                "cas_conflicts_per_push": 0.5,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 320,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 17.91,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1630.234,
+                "push_p95_ms": 1663.9215,
+                "pushes_per_min": 220,
+                "putif_attempts_per_push": 1.3888888888888888,
+                "putif_calls": 25
+              },
+              {
+                "cas_conflicts": 9,
+                "cas_conflicts_per_push": 0.5,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 660,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 17.92,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1521.7440000000001,
+                "push_p95_ms": 2243.6358999999998,
+                "pushes_per_min": 200,
+                "putif_attempts_per_push": 1.3888888888888888,
+                "putif_calls": 25
+              }
+            ]
+          },
+          {
+            "replicas": 4,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 6,
+                "min": 5,
+                "max": 22,
+                "mean": 11,
+                "stddev": 9.539392014169456
+              },
+              "cas_conflicts_per_push": {
+                "n": 3,
+                "median": 0.375,
+                "min": 0.25,
+                "max": 0.88,
+                "mean": 0.5016666666666666,
+                "stddev": 0.33355409356404747
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 8,
+                "min": 8,
+                "max": 8,
+                "mean": 8,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 1100,
+                "min": 460,
+                "max": 1180,
+                "mean": 913.3333333333334,
+                "stddev": 394.6306289852998
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 100,
+                "max": 100,
+                "mean": 100,
+                "stddev": 0
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.79959919839679,
+                "max": 100,
+                "mean": 99.93319973279893,
+                "stddev": 0.11570145675142941
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 18.38,
+                "min": 17.92,
+                "max": 19.04,
+                "mean": 18.446666666666665,
+                "stddev": 0.5629683235612213
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 1356.152,
+                "min": 931.4079999999999,
+                "max": 1702.1644999999999,
+                "mean": 1329.9081666666666,
+                "stddev": 386.047859292191
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 1593.9033999999997,
+                "min": 1342.4703,
+                "max": 2033.5494999999999,
+                "mean": 1656.6410666666663,
+                "stddev": 349.7851144377692
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 260,
+                "min": 160,
+                "max": 280,
+                "mean": 233.33333333333334,
+                "stddev": 64.29100507328637
+              },
+              "putif_attempts_per_push": {
+                "n": 3,
+                "median": 1.375,
+                "min": 1.25,
+                "max": 1.88,
+                "mean": 1.5016666666666667,
+                "stddev": 0.3335540935640474
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 25,
+                "min": 22,
+                "max": 47,
+                "mean": 31.333333333333332,
+                "stddev": 13.650396819628845
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 22,
+                "cas_conflicts_per_push": 0.88,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1180,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.79959919839679,
+                "loadavg_1m": 17.92,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 931.4079999999999,
+                "push_p95_ms": 1342.4703,
+                "pushes_per_min": 280,
+                "putif_attempts_per_push": 1.88,
+                "putif_calls": 47
+              },
+              {
+                "cas_conflicts": 5,
+                "cas_conflicts_per_push": 0.25,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1100,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 18.38,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1356.152,
+                "push_p95_ms": 1593.9033999999997,
+                "pushes_per_min": 260,
+                "putif_attempts_per_push": 1.25,
+                "putif_calls": 25
+              },
+              {
+                "cas_conflicts": 6,
+                "cas_conflicts_per_push": 0.375,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 460,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 19.04,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1702.1644999999999,
+                "push_p95_ms": 2033.5494999999999,
+                "pushes_per_min": 160,
+                "putif_attempts_per_push": 1.375,
+                "putif_calls": 22
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "system": {
+          "id": "sync-replica",
+          "kind": "sync-replica",
+          "description": "Synchronous all-replica design, no simulated latency, reads spread over replicas.",
+          "simulated": false,
+          "sim_latency_ms": 0
+        },
+        "points": [
+          {
+            "replicas": 1,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 2,
+                "min": 2,
+                "max": 2,
+                "mean": 2,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 280,
+                "min": 260,
+                "max": 500,
+                "mean": 346.6666666666667,
+                "stddev": 133.16656236958787
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.93872549019608,
+                "max": 100,
+                "mean": 99.97957516339869,
+                "stddev": 0.03537685472975712
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 100,
+                "max": 100,
+                "mean": 100,
+                "stddev": 0
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 18.96,
+                "min": 18.49,
+                "max": 18.97,
+                "mean": 18.80666666666667,
+                "stddev": 0.2742869543622769
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 894.3665,
+                "min": 784.4395,
+                "max": 1026.413,
+                "mean": 901.7396666666667,
+                "stddev": 121.15513346772947
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 1233.6123000000002,
+                "min": 991.00865,
+                "max": 1290.0827000000002,
+                "mean": 1171.5678833333334,
+                "stddev": 158.8976213650817
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 400,
+                "min": 360,
+                "max": 440,
+                "mean": 400,
+                "stddev": 40
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 500,
+                "cpu_util_clone_pct": 99.93872549019608,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 18.49,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1026.413,
+                "push_p95_ms": 1290.0827000000002,
+                "pushes_per_min": 360,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 260,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 18.96,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 894.3665,
+                "push_p95_ms": 1233.6123000000002,
+                "pushes_per_min": 400,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 280,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 18.97,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 784.4395,
+                "push_p95_ms": 991.00865,
+                "pushes_per_min": 440,
+                "putif_calls": 0
+              }
+            ]
+          },
+          {
+            "replicas": 2,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 4,
+                "min": 4,
+                "max": 4,
+                "mean": 4,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 760,
+                "min": 680,
+                "max": 1280,
+                "mean": 906.6666666666666,
+                "stddev": 325.7811126098831
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.88016776512882,
+                "max": 100,
+                "mean": 99.96005592170961,
+                "stddev": 0.06918517306047177
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 98.40818646958499,
+                "min": 97.55125284738041,
+                "max": 100,
+                "mean": 98.65314643898847,
+                "stddev": 1.242616068753036
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 16.69,
+                "min": 15.77,
+                "max": 17.23,
+                "mean": 16.563333333333333,
+                "stddev": 0.7381959992666813
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 298.9565,
+                "min": 231.446,
+                "max": 811.025,
+                "mean": 447.1425,
+                "stddev": 316.9341765371005
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 491.69975,
+                "min": 370.3077,
+                "max": 995.3909,
+                "mean": 619.1327833333334,
+                "stddev": 331.4538206431792
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 1000,
+                "min": 460,
+                "max": 1340,
+                "mean": 933.3333333333334,
+                "stddev": 443.77171308380315
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 760,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 17.23,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 811.025,
+                "push_p95_ms": 995.3909,
+                "pushes_per_min": 460,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 680,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 98.40818646958499,
+                "loadavg_1m": 16.69,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 298.9565,
+                "push_p95_ms": 491.69975,
+                "pushes_per_min": 1000,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 1280,
+                "cpu_util_clone_pct": 99.88016776512882,
+                "cpu_util_push_pct": 97.55125284738041,
+                "loadavg_1m": 15.77,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 231.446,
+                "push_p95_ms": 370.3077,
+                "pushes_per_min": 1340,
+                "putif_calls": 0
+              }
+            ]
+          },
+          {
+            "replicas": 4,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 8,
+                "min": 8,
+                "max": 8,
+                "mean": 8,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 1620,
+                "min": 1540,
+                "max": 1620,
+                "mean": 1593.3333333333333,
+                "stddev": 46.18802153517006
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.93986770895971,
+                "max": 100,
+                "mean": 99.97995590298656,
+                "stddev": 0.03471739441910032
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 99.84583761562179,
+                "min": 99.6119733924612,
+                "max": 100,
+                "mean": 99.81927033602767,
+                "stddev": 0.19537279057814802
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 15.95,
+                "min": 15.71,
+                "max": 16.49,
+                "mean": 16.05,
+                "stddev": 0.39949968710876244
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 909.3534999999999,
+                "min": 601.669,
+                "max": 953.4259999999999,
+                "mean": 821.4828333333334,
+                "stddev": 191.63555856777552
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 1120.8321,
+                "min": 860.3156,
+                "max": 1144.8277999999998,
+                "mean": 1041.9918333333333,
+                "stddev": 157.7930249512421
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 400,
+                "min": 360,
+                "max": 580,
+                "mean": 446.6666666666667,
+                "stddev": 117.1893055416463
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1620,
+                "cpu_util_clone_pct": 99.93986770895971,
+                "cpu_util_push_pct": 99.6119733924612,
+                "loadavg_1m": 16.49,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 601.669,
+                "push_p95_ms": 860.3156,
+                "pushes_per_min": 580,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1540,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 15.95,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 953.4259999999999,
+                "push_p95_ms": 1144.8277999999998,
+                "pushes_per_min": 360,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1620,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.84583761562179,
+                "loadavg_1m": 15.71,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 909.3534999999999,
+                "push_p95_ms": 1120.8321,
+                "pushes_per_min": 400,
+                "putif_calls": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "system": {
+          "id": "sync-replica-sim5ms",
+          "kind": "sync-replica",
+          "description": "Synchronous all-replica design with SIMULATED 5ms one-way delay to each remote replica.",
+          "simulated": true,
+          "sim_latency_ms": 5
+        },
+        "points": [
+          {
+            "replicas": 1,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 2,
+                "min": 2,
+                "max": 2,
+                "mean": 2,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 520,
+                "min": 380,
+                "max": 900,
+                "mean": 600,
+                "stddev": 269.0724809414742
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 99.57160342717259,
+                "min": 99.50341402855369,
+                "max": 99.6934396076027,
+                "mean": 99.58948568777633,
+                "stddev": 0.09626661730035242
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 99.52522255192878,
+                "min": 96.85420447670901,
+                "max": 100,
+                "mean": 98.79314234287926,
+                "stddev": 1.6958665758103983
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 14.78,
+                "min": 14.15,
+                "max": 14.85,
+                "mean": 14.593333333333334,
+                "stddev": 0.38552993831002663
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 330.03549999999996,
+                "min": 205.0085,
+                "max": 634.365,
+                "mean": 389.80300000000005,
+                "stddev": 220.82994942998562
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 625.25055,
+                "min": 608.22355,
+                "max": 694.764,
+                "mean": 642.7460333333333,
+                "stddev": 45.846279285791915
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 840,
+                "min": 580,
+                "max": 1360,
+                "mean": 926.6666666666666,
+                "stddev": 397.15656022950617
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 520,
+                "cpu_util_clone_pct": 99.57160342717259,
+                "cpu_util_push_pct": 99.52522255192878,
+                "loadavg_1m": 14.85,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 330.03549999999996,
+                "push_p95_ms": 625.25055,
+                "pushes_per_min": 840,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 900,
+                "cpu_util_clone_pct": 99.50341402855369,
+                "cpu_util_push_pct": 96.85420447670901,
+                "loadavg_1m": 14.78,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 205.0085,
+                "push_p95_ms": 608.22355,
+                "pushes_per_min": 1360,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 2,
+                "clone_failures": 0,
+                "clones_per_min": 380,
+                "cpu_util_clone_pct": 99.6934396076027,
+                "cpu_util_push_pct": 100,
+                "loadavg_1m": 14.15,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 634.365,
+                "push_p95_ms": 694.764,
+                "pushes_per_min": 580,
+                "putif_calls": 0
+              }
+            ]
+          },
+          {
+            "replicas": 2,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 4,
+                "min": 4,
+                "max": 4,
+                "mean": 4,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 1300,
+                "min": 860,
+                "max": 1380,
+                "mean": 1180,
+                "stddev": 280
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 99.94138335287221,
+                "min": 99.8185117967332,
+                "max": 100,
+                "mean": 99.91996504986848,
+                "stddev": 0.0926204608006369
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 99.42229924898902,
+                "min": 96.7741935483871,
+                "max": 99.94585814834868,
+                "mean": 98.71411698190826,
+                "stddev": 1.700295761395081
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 13.49,
+                "min": 12.57,
+                "max": 13.81,
+                "mean": 13.290000000000001,
+                "stddev": 0.6437390775772434
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 491.208,
+                "min": 339.476,
+                "max": 702.0844999999999,
+                "mean": 510.9228333333333,
+                "stddev": 182.10638939390162
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 800.81925,
+                "min": 589.5827999999998,
+                "max": 1008.2218999999998,
+                "mean": 799.5413166666664,
+                "stddev": 209.3224757339876
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 700,
+                "min": 520,
+                "max": 980,
+                "mean": 733.3333333333334,
+                "stddev": 231.80451534284944
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 860,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.42229924898902,
+                "loadavg_1m": 13.49,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 491.208,
+                "push_p95_ms": 1008.2218999999998,
+                "pushes_per_min": 700,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 1380,
+                "cpu_util_clone_pct": 99.94138335287221,
+                "cpu_util_push_pct": 96.7741935483871,
+                "loadavg_1m": 13.81,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 339.476,
+                "push_p95_ms": 589.5827999999998,
+                "pushes_per_min": 980,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 4,
+                "clone_failures": 0,
+                "clones_per_min": 1300,
+                "cpu_util_clone_pct": 99.8185117967332,
+                "cpu_util_push_pct": 99.94585814834868,
+                "loadavg_1m": 12.57,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 702.0844999999999,
+                "push_p95_ms": 800.81925,
+                "pushes_per_min": 520,
+                "putif_calls": 0
+              }
+            ]
+          },
+          {
+            "replicas": 4,
+            "summary": {
+              "cas_conflicts": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clone_clients": {
+                "n": 3,
+                "median": 8,
+                "min": 8,
+                "max": 8,
+                "mean": 8,
+                "stddev": 0
+              },
+              "clone_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "clones_per_min": {
+                "n": 3,
+                "median": 1680,
+                "min": 1440,
+                "max": 2880,
+                "mean": 2000,
+                "stddev": 771.4920608794364
+              },
+              "cpu_util_clone_pct": {
+                "n": 3,
+                "median": 100,
+                "min": 99.0791896869245,
+                "max": 100,
+                "mean": 99.69306322897484,
+                "stddev": 0.5316300821267271
+              },
+              "cpu_util_push_pct": {
+                "n": 3,
+                "median": 90.99826889786497,
+                "min": 90.63392347230155,
+                "max": 99.94629430719655,
+                "mean": 93.85949555912104,
+                "stddev": 5.2744692763312795
+              },
+              "loadavg_1m": {
+                "n": 3,
+                "median": 13.19,
+                "min": 13.15,
+                "max": 13.22,
+                "mean": 13.186666666666667,
+                "stddev": 0.03511884584284256
+              },
+              "push_clients_exhausted_chain": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_failures": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              },
+              "push_p50_ms": {
+                "n": 3,
+                "median": 334.858,
+                "min": 319.88,
+                "max": 1021.22,
+                "mean": 558.6526666666667,
+                "stddev": 400.66505777436265
+              },
+              "push_p95_ms": {
+                "n": 3,
+                "median": 825.53555,
+                "min": 415.235,
+                "max": 1273.2279999999998,
+                "mean": 837.9995166666666,
+                "stddev": 429.1322754828058
+              },
+              "pushes_per_min": {
+                "n": 3,
+                "median": 840,
+                "min": 380,
+                "max": 1060,
+                "mean": 760,
+                "stddev": 346.98703145794946
+              },
+              "putif_calls": {
+                "n": 3,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "mean": 0,
+                "stddev": 0
+              }
+            },
+            "reps": [
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1440,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 99.94629430719655,
+                "loadavg_1m": 13.22,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 1021.22,
+                "push_p95_ms": 1273.2279999999998,
+                "pushes_per_min": 380,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 1680,
+                "cpu_util_clone_pct": 100,
+                "cpu_util_push_pct": 90.63392347230155,
+                "loadavg_1m": 13.15,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 319.88,
+                "push_p95_ms": 825.53555,
+                "pushes_per_min": 840,
+                "putif_calls": 0
+              },
+              {
+                "cas_conflicts": 0,
+                "clone_clients": 8,
+                "clone_failures": 0,
+                "clones_per_min": 2880,
+                "cpu_util_clone_pct": 99.0791896869245,
+                "cpu_util_push_pct": 90.99826889786497,
+                "loadavg_1m": 13.19,
+                "push_clients_exhausted_chain": 0,
+                "push_failures": 0,
+                "push_p50_ms": 334.858,
+                "push_p95_ms": 415.235,
+                "pushes_per_min": 1060,
+                "putif_calls": 0
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "caveat": "All replicas, the object store, the HTTP servers and every git client run on ONE host with a handful of cores. Throughput saturates on host CPU (see cpu_util_*_pct), so curves do not show how an architecture scales across machines. Replica counts are scaled down from large fleets. Simulated series model PUT latency with injected sleeps; they are not measurements of any S3 tier."
+  },
+  "notes": [
+    "Single machine: the servers, git subprocesses and all git clients share the same CPU cores, memory and disk.",
+    "All systems run in one process tree; no real network is crossed except loopback HTTP and loopback UDP gossip.",
+    "Systems with 'sim' in their id include SIMULATED latency (sleep or injected delay). Those numbers model a network or object store, they do not measure one.",
+    "Percentile metrics are computed within each repetition and then summarised (median, min, max) across repetitions. With few samples per repetition p95 and p99 are close to the maximum.",
+    "Resource numbers cover the whole process tree of a repetition (server and clients). Server only attribution is not possible with an in-process server and shared git children.",
+    "sync-replica is our own minimal implementation of a synchronous replicated design, not GitHub's Spokes."
+  ]
+}

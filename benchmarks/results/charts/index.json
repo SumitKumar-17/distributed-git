@@ -1,0 +1,95 @@
+{
+  "charts": [
+    {
+      "file": "push-latency-p50.svg",
+      "title": "Push latency, median (p50)",
+      "subtitle": "Lower is better. Measured systems only. Log scale."
+    },
+    {
+      "file": "push-latency-tail.svg",
+      "title": "Push latency tail (p99) under many pushes",
+      "subtitle": "Per-push p99 within a repetition, then median across repetitions. Few samples: p99 is close to the maximum."
+    },
+    {
+      "file": "fetch-latency-p50.svg",
+      "title": "Incremental fetch latency, median",
+      "subtitle": "One small new commit fetched into an existing bare clone. Lower is better. Log scale."
+    },
+    {
+      "file": "clone-throughput.svg",
+      "title": "Single clone throughput",
+      "subtitle": "Bare clone of the freshly pushed repository (bytes of the cloned repository per second). Higher is better."
+    },
+    {
+      "file": "concurrent-clone-throughput.svg",
+      "title": "Concurrent clone throughput",
+      "subtitle": "Completed clones per second with all clients started together. Higher is better."
+    },
+    {
+      "file": "concurrent-clone-bandwidth.svg",
+      "title": "Concurrent clone aggregate bandwidth",
+      "subtitle": "Total cloned bytes per wall second across all clients. Higher is better."
+    },
+    {
+      "file": "concurrent-push-throughput.svg",
+      "title": "Concurrent branch update throughput",
+      "subtitle": "Pushes per second, each client updating its own branch of one repository. Higher is better."
+    },
+    {
+      "file": "push-latency-simulated.svg",
+      "title": "Push latency with SIMULATED latency",
+      "subtitle": "Hatched bars include simulated delay (sleep per remote replica hop, injected delay per object store call). A model, not a measurement of a network."
+    },
+    {
+      "file": "memory-peak-rss.svg",
+      "title": "Peak resident memory of the benchmark process",
+      "subtitle": "Includes the in-process servers; git child processes are not included. Starts from the process RSS at repetition start."
+    },
+    {
+      "file": "disk-write.svg",
+      "title": "Local disk write volume (estimate)",
+      "subtitle": "/proc/self/io write_bytes plus children ru_oublock x 512, whole process tree including clients. Lower is better. Log scale."
+    },
+    {
+      "file": "stored-bytes.svg",
+      "title": "Bytes stored on server side disk after the workload",
+      "subtitle": "Sum of file sizes under the system's data directories. Sync-replica stores three copies; halyard stores the object store plus the node's local repo."
+    },
+    {
+      "file": "object-store-bandwidth.svg",
+      "title": "Object storage traffic (Halyard)",
+      "subtitle": "Bytes through the counting Store wrapper per repetition: uploads are WAL entries and packs, downloads are index reads and replay. Log scale."
+    },
+    {
+      "file": "wal-persistence-p50.svg",
+      "title": "WAL persistence latency (p50)",
+      "subtitle": "Stage (pack + entry upload) plus index publish (read + CAS), per acknowledged push, at the storage layer. Hatched = SIMULATED per-operation store latency. Log scale."
+    },
+    {
+      "file": "wal-persistence-p99.svg",
+      "title": "WAL persistence latency (p99)",
+      "subtitle": "Stage (pack + entry upload) plus index publish (read + CAS), per acknowledged push, at the storage layer. Hatched = SIMULATED per-operation store latency. Log scale."
+    },
+    {
+      "file": "replication-lag.svg",
+      "title": "Replication lag between Halyard nodes",
+      "subtitle": "Time from push acknowledgement at n1 until n2 and n3 applied it. Gossip hint vs periodic anti-entropy only. Hatched = SIMULATED store latency. Log scale."
+    },
+    {
+      "file": "recovery-time.svg",
+      "title": "Recovery time after losing a node's local repository",
+      "subtitle": "Halyard: rebuild from object storage by replaying the WAL (no compaction). Sync-replica: re-clone from a surviving replica. Hatched = SIMULATED store latency. Log scale."
+    },
+    {
+      "file": "compaction-restore.svg",
+      "title": "Restore time before and after compaction",
+      "subtitle": "Local repo deleted and rebuilt from object storage by replaying the index. Compaction replaces many small entries by geometrically sized merged packs. Log scale."
+    },
+    {
+      "file": "compaction-duration.svg",
+      "title": "Compaction duration",
+      "subtitle": "One Compactor.Compact call (merges until the geometric invariant holds), including pack building and index CAS. Lower is better."
+    }
+  ],
+  "source": "quick-20261223T063118Z.json"
+}

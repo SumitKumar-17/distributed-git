@@ -1,0 +1,10 @@
+{
+  "charts": [
+    {
+      "file": "scaling-replicas.svg",
+      "title": "Replica scaling study",
+      "subtitle": "clones per minute and pushes per minute versus replica count"
+    }
+  ],
+  "source": "scaling-quick-20261223T064327Z.json"
+}
