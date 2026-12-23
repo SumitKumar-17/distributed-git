@@ -1,0 +1,4 @@
+.git
+dashboard
+benchmarks/results
+**/node_modules
