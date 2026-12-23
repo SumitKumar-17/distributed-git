@@ -87,3 +87,45 @@ func TestCheckConnectedDetectsMissing(t *testing.T) {
 		t.Fatal("expected missing object error")
 	}
 }
+
+func TestRefTxnPrepareCommitAbort(t *testing.T) {
+	ctx := context.Background()
+	_, sha, pack := makeCommit(t)
+	r, _ := Init(ctx, filepath.Join(t.TempDir(), "r.git"))
+	if _, err := r.IndexPack(ctx, bytes.NewReader(pack)); err != nil {
+		t.Fatal(err)
+	}
+	zero := strings.Repeat("0", 40)
+	// Abort leaves nothing behind and releases the lock.
+	tx, err := r.BeginRefTxn(ctx, []RefChange{{"refs/heads/main", zero, sha}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.BeginRefTxn(ctx, []RefChange{{"refs/heads/main", zero, sha}}); err == nil {
+		t.Fatal("second transaction on a locked ref must fail")
+	}
+	if err := tx.Abort(); err != nil {
+		t.Fatal(err)
+	}
+	if refs, _ := r.Refs(ctx); len(refs) != 0 {
+		t.Fatalf("abort changed refs: %v", refs)
+	}
+	// Commit publishes.
+	tx, err = r.BeginRefTxn(ctx, []RefChange{{"refs/heads/main", zero, sha}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs, _ := r.Refs(ctx); len(refs) != 0 {
+		t.Fatal("prepared updates must not be visible")
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if refs, _ := r.Refs(ctx); refs["refs/heads/main"] != sha {
+		t.Fatal("commit did not publish")
+	}
+	// Wrong old value fails at prepare.
+	if _, err := r.BeginRefTxn(ctx, []RefChange{{"refs/heads/main", zero, sha}}); err == nil {
+		t.Fatal("stale old value must fail prepare")
+	}
+}

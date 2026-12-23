@@ -130,6 +130,12 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 	if err != nil {
 		return nil, err
 	}
+	// An acknowledged-but-lost push retried by the client: every ref already
+	// holds the requested value, so report success without publishing again.
+	if cur, err := lr.Refs(ctx); err == nil && allApplied(cur, cmds) {
+		n.log.Info("push already applied", "repo", repo)
+		return res, nil
+	}
 	// 2. Ingest the pack locally (completes thin packs) and verify connectivity.
 	var fixed []byte
 	if len(pack) > 0 {
@@ -155,13 +161,30 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 		res.UnpackErr = "missing necessary objects"
 		return res, nil
 	}
-	// 3. Durable staging and atomic publication (the acknowledgement point).
+	// 3a. Prepare the reference transaction on the local repo: lock the refs
+	// and verify old values, as git's own two-phase ref update. This
+	// serializes same-node pushes and rejects stale clients early.
+	changes := make([]git.RefChange, len(cmds))
+	for i, c := range cmds {
+		changes[i] = git.RefChange{Ref: c.Ref, Old: c.Old, New: c.New}
+	}
+	txn, err := lr.BeginRefTxn(ctx, changes)
+	if err != nil {
+		n.Stats.PushConflicts.Add(1)
+		for _, c := range cmds {
+			res.Failed[c.Ref] = "stale info: ref changed or is locked"
+		}
+		return res, nil
+	}
+	// 3b. Durable staging and atomic publication (the acknowledgement point).
 	id, err := newID()
 	if err != nil {
+		txn.Abort()
 		return nil, err
 	}
 	r, err := n.Refs.Commit(ctx, refs.Request{Repo: repo, ID: id, Pack: fixed, Updates: updates})
 	if err != nil {
+		txn.Abort()
 		var rc *index.RefConflict
 		if errors.As(err, &rc) {
 			if alreadyApplied(rc, cmds) {
@@ -185,8 +208,15 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 			n.gossip.Broadcast(replication.Hint{Repo: repo, Seq: r.Seq, ETag: string(r.Version)})
 		}
 	}
-	// 4. Apply locally. Failure here does not undo the acknowledged push: the
-	// next Fresh() call repairs the replica from the log.
+	// 4. Commit the local transaction. Failure here does not undo the
+	// acknowledged push: the next Fresh() call repairs the replica from the log.
+	if txn != nil && err == nil && r != nil && !r.Duplicate {
+		if cerr := txn.Commit(); cerr != nil {
+			n.log.Warn("local ref commit failed", "repo", repo, "err", cerr)
+		}
+	} else {
+		txn.Abort()
+	}
 	if _, err := n.Fresh(ctx, repo); err != nil {
 		n.log.Warn("post-publish local apply failed", "repo", repo, "err", err)
 	}
@@ -208,4 +238,21 @@ func newID() (string, error) {
 		return "", fmt.Errorf("node: id: %w", err)
 	}
 	return "push-" + hex.EncodeToString(b[:]), nil
+}
+
+// allApplied reports whether every command's target value is already current.
+func allApplied(cur map[string]string, cmds []git.Command) bool {
+	for _, c := range cmds {
+		have, ok := cur[c.Ref]
+		if wal.IsZero(c.New) {
+			if ok {
+				return false
+			}
+			continue
+		}
+		if !ok || have != c.New {
+			return false
+		}
+	}
+	return true
 }
