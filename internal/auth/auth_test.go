@@ -9,11 +9,11 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	toks, err := Parse(" a1:read , b2:write:acme/ ,c3:admin:team")
+	toks, err := Parse(" a1:read , b2:write:acme/ ,c3:admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Token{{"a1", RoleRead, ""}, {"b2", RoleWrite, "acme/"}, {"c3", RoleAdmin, "team"}}
+	want := []Token{{"a1", RoleRead, ""}, {"b2", RoleWrite, "acme/"}, {"c3", RoleAdmin, ""}}
 	if len(toks) != len(want) {
 		t.Fatalf("got %v", toks)
 	}
@@ -22,7 +22,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("%d: got %v want %v", i, toks[i], want[i])
 		}
 	}
-	for _, bad := range []string{"tok", "tok:root", ":read", "a:read:b:c"} {
+	for _, bad := range []string{"tok", "tok:root", ":read", "a:read:b:c", "tok:write:", "tok:write:/", "tok:read: ", "tok:admin:acme/", "a:read,a:write", "a:read,a:read:acme"} {
 		if _, err := Parse(bad); err == nil {
 			t.Errorf("%q should fail", bad)
 		}
@@ -68,7 +68,19 @@ func TestClassify(t *testing.T) {
 		{"POST", "/api/rebuild/n1/org/app", KindAdmin, ""},
 		{"POST", "/api/heartbeat", KindInternal, ""},
 		{"GET", "/api/overview", KindInternal, ""},
-		{"GET", "/api/nodes", KindPublic, ""},
+		{"GET", "/api/nodes", KindInternal, ""},
+		{"GET", "/api/peers", KindInternal, ""},
+		{"GET", "/api/placement?repo=x", KindInternal, ""},
+		// Reserved prefixes win over a later ".git/".
+		{"POST", "/api/rebuild/n1/x.git/y", KindAdmin, ""},
+		{"GET", "/admin/repos/foo.git/index", KindAdmin, ""},
+		{"POST", "/api/fault/x.git/kill", KindAdmin, ""},
+		{"GET", "/gateway/x.git/info/refs", KindAdmin, ""},
+		{"GET", "/metrics/x.git/info/refs", KindAdmin, ""},
+		{"GET", "/healthz/x.git/info/refs", KindAdmin, ""},
+		{"GET", "//api/rebuild/n1/x.git/y", KindAdmin, ""},
+		{"GET", "/org/../admin/x.git/y", KindAdmin, ""},
+		{"GET", "/metrics.git/info/refs", KindRead, "metrics"},
 		{"GET", "/gateway/status", KindAdmin, ""},
 		{"GET", "/anything/else", KindAdmin, ""},
 	}
@@ -231,5 +243,66 @@ func TestFromEnv(t *testing.T) {
 	p, _ = FromEnv(func(k string) string { return map[string]string{EnvServiceToken: "only-service-token"}[k] })
 	if !p.Enabled() || p.Authorize(req("GET", "/r.git/info/refs?service=git-upload-pack", nil)).Allowed {
 		t.Error("service token alone must enable auth")
+	}
+}
+
+func TestReservedRepo(t *testing.T) {
+	for _, n := range []string{"admin", "Admin/x", "api/x", "API", "gateway/a/b", "metrics/x", "healthz", "/admin/x"} {
+		if !ReservedRepo(n) {
+			t.Errorf("%q should be reserved", n)
+		}
+	}
+	for _, n := range []string{"acme/admin", "administrator", "apix/y", "metrics.git", "org/app"} {
+		if ReservedRepo(n) {
+			t.Errorf("%q should not be reserved", n)
+		}
+	}
+}
+
+func TestNodeNamedLikeRepoCannotReachServiceEndpoints(t *testing.T) {
+	toks, _ := Parse("rtok-aaaaaaaaaaaaaa:read,wtok-aaaaaaaaaaaaaa:write,atok-aaaaaaaaaaaaaa:admin")
+	p := New(toks, Options{})
+	for _, u := range []string{"/api/rebuild/n1/x.git/y", "/admin/repos/foo.git/index", "/api/fault/x.git/kill", "/api/nodes", "/api/peers", "/api/placement"} {
+		for _, tok := range []string{"rtok-aaaaaaaaaaaaaa", "wtok-aaaaaaaaaaaaaa"} {
+			if d := p.Authorize(req("POST", u, bearer(tok))); d.Allowed || d.Status != 403 {
+				t.Errorf("%s with %s: %+v", u, tok, d)
+			}
+		}
+		if d := p.Authorize(req("POST", u, nil)); d.Allowed || d.Status != 401 {
+			t.Errorf("%s anonymous: %+v", u, d)
+		}
+		if d := p.Authorize(req("POST", u, bearer("atok-aaaaaaaaaaaaaa"))); !d.Allowed {
+			t.Errorf("%s admin: %+v", u, d)
+		}
+	}
+}
+
+func TestPrefixCaseInsensitive(t *testing.T) {
+	toks, err := Parse("tenant-token-0000001:write:Acme/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(toks, Options{})
+	for _, u := range []string{"/acme/app.git/git-receive-pack", "/ACME/app.git/git-receive-pack"} {
+		if d := p.Authorize(req("POST", u, bearer("tenant-token-0000001"))); !d.Allowed {
+			t.Errorf("%s: %+v", u, d)
+		}
+	}
+	if d := p.Authorize(req("POST", "/acmecorp/app.git/git-receive-pack", bearer("tenant-token-0000001"))); d.Allowed {
+		t.Error("acmecorp must not match prefix acme/")
+	}
+}
+
+func TestFromEnvRejectsBadConfig(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	for name, m := range map[string]map[string]string{
+		"empty prefix":      {EnvTokens: "a1234567890123456:write:"},
+		"admin prefix":      {EnvTokens: "a1234567890123456:admin:acme"},
+		"duplicate":         {EnvTokens: "a1234567890123456:read,a1234567890123456:write"},
+		"service duplicate": {EnvTokens: "a1234567890123456:read", EnvServiceToken: "a1234567890123456"},
+	} {
+		if _, err := FromEnv(env(m)); err == nil {
+			t.Errorf("%s: want error", name)
+		}
 	}
 }

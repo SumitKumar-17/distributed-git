@@ -40,6 +40,11 @@ func FromEnv(getenv func(string) string) (*Policy, error) {
 		if strings.ContainsAny(s, ":,") {
 			return nil, fmt.Errorf("%s may not contain ':' or ','", EnvServiceToken)
 		}
+		for _, t := range toks {
+			if t.Secret == s {
+				return nil, fmt.Errorf("%s duplicates a token in %s", EnvServiceToken, EnvTokens)
+			}
+		}
 		toks = append(toks, Token{Secret: s, Role: RoleAdmin})
 	}
 	adm := getenv(EnvAdminEnabled)

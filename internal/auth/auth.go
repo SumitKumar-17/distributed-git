@@ -18,6 +18,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"path"
 	"strings"
 )
 
@@ -62,7 +63,10 @@ type Token struct {
 	Role   Role
 	// Prefix limits a token to repositories under it ("acme/" or "acme").
 	// Empty means every repository. It only restricts Git paths; the admin
-	// and coordinator APIs are not repository scoped.
+	// and coordinator APIs are not repository scoped, so admin tokens may not
+	// carry a prefix (Parse rejects it). Matching is case-insensitive, so
+	// tenants whose names differ only by case cannot be told apart (and
+	// would alias on a case-insensitive filesystem anyway).
 	Prefix string
 }
 
@@ -70,10 +74,14 @@ type Token struct {
 const MinTokenLen = 16
 
 // Parse parses "token:role[:repo-prefix],token:role,...". Whitespace around
-// entries is ignored. Secrets may not contain ':' or ','. The error never
+// entries is ignored. Secrets may not contain ':' or ','. It rejects empty
+// tokens, an empty or "/" prefix field (which would silently mean "every
+// repository"), an admin token with a prefix (admin is global) and duplicate
+// tokens. Callers must treat any error as fatal at startup. The error never
 // includes a secret.
 func Parse(spec string) ([]Token, error) {
 	var out []Token
+	seen := map[string]bool{}
 	for i, part := range strings.Split(spec, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -92,8 +100,18 @@ func Parse(spec string) ([]Token, error) {
 		}
 		t := Token{Secret: f[0], Role: role}
 		if len(f) == 3 {
-			t.Prefix = strings.TrimPrefix(f[2], "/")
+			t.Prefix = strings.TrimPrefix(strings.TrimSpace(f[2]), "/")
+			if t.Prefix == "" {
+				return nil, fmt.Errorf("auth token entry %d: empty repo prefix (omit the field for all repositories)", i+1)
+			}
+			if role == RoleAdmin {
+				return nil, fmt.Errorf("auth token entry %d: admin tokens are global and cannot have a repo prefix", i+1)
+			}
 		}
+		if seen[t.Secret] {
+			return nil, fmt.Errorf("auth token entry %d: duplicate token", i+1)
+		}
+		seen[t.Secret] = true
 		out = append(out, t)
 	}
 	return out, nil
@@ -165,8 +183,9 @@ const (
 	KindRead
 	// KindWrite is push.
 	KindWrite
-	// KindInternal is the read-only coordinator surface used by services
-	// (heartbeat, overview). Admin role when auth is on, open otherwise.
+	// KindInternal is the coordinator surface used by services (heartbeat,
+	// overview, node, peer and placement lists). Admin role (or the service
+	// token, which is an admin token) when auth is on, open otherwise.
 	KindInternal
 	// KindAdmin is /admin/*, fault and rebuild endpoints and gateway status.
 	// Admin role when auth is on, disabled unless AdminEnabled otherwise.
@@ -183,21 +202,49 @@ func RepoOf(path string) (repo, rest string, ok bool) {
 	return p[:i], p[i+len(".git/"):], true
 }
 
-// Classify maps a request to its kind and, for Git paths, its repository.
-// Unknown paths are KindAdmin (deny by default).
-func Classify(r *http.Request) (Kind, string) {
-	path := r.URL.Path
-	switch {
-	case path == "/healthz":
-		return KindPublic, ""
-	case path == "/metrics":
-		return KindMetrics, ""
-	case path == "/api/heartbeat" || path == "/api/overview":
-		return KindInternal, ""
-	case path == "/api/nodes" || path == "/api/peers" || path == "/api/placement":
-		return KindPublic, ""
+// reservedSegments are first path segments owned by service endpoints.
+var reservedSegments = []string{"admin", "api", "gateway", "metrics", "healthz"}
+
+// ReservedRepo reports whether a repository name collides with a service
+// endpoint: its first segment (compared case-insensitively) is admin, api,
+// gateway, metrics or healthz. Such a repository would be served under a
+// path Classify treats as a service path, so nodes and the coordinator must
+// refuse to create it (node.ValidRepo should return false for these).
+func ReservedRepo(name string) bool {
+	first, _, _ := strings.Cut(strings.TrimPrefix(name, "/"), "/")
+	first = strings.ToLower(first)
+	for _, r := range reservedSegments {
+		if first == r {
+			return true
+		}
 	}
-	if repo, rest, ok := RepoOf(path); ok {
+	return false
+}
+
+// Classify maps a request to its kind and, for Git paths, its repository.
+// Reserved service prefixes (/admin/, /api/, /gateway/, /metrics, /healthz)
+// are matched first, so a ".git/" later in such a path (for example
+// /api/rebuild/n1/x.git/y) can never turn a service request into a Git
+// read. Unknown paths are KindAdmin (deny by default). The path is cleaned
+// first so "/./", "//" and "/../" tricks classify as the path they resolve to.
+func Classify(r *http.Request) (Kind, string) {
+	p := r.URL.Path
+	if p == "" {
+		p = "/"
+	}
+	p = path.Clean(p)
+	switch p {
+	case "/healthz":
+		return KindPublic, ""
+	case "/metrics":
+		return KindMetrics, ""
+	case "/api/heartbeat", "/api/overview", "/api/nodes", "/api/peers", "/api/placement":
+		return KindInternal, ""
+	}
+	if ReservedRepo(p) {
+		return KindAdmin, ""
+	}
+	if repo, rest, ok := RepoOf(p); ok {
 		switch {
 		case rest == "git-receive-pack":
 			return KindWrite, repo
@@ -248,6 +295,7 @@ func prefixOK(prefix, repo string) bool {
 	if prefix == "" {
 		return true
 	}
+	prefix, repo = strings.ToLower(prefix), strings.ToLower(repo)
 	if strings.HasSuffix(prefix, "/") {
 		return strings.HasPrefix(repo, prefix)
 	}
