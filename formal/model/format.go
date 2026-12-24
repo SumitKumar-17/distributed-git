@@ -8,16 +8,23 @@ import (
 func keyName(k Key) string {
 	switch k.kind() {
 	case kindPk:
-		return fmt.Sprintf("pack(P%d)", int(k)+1)
+		return fmt.Sprintf("pack(P%d.a%d)", int(k)/2+1, int(k)%2)
 	case kindE:
-		p, id := k.push()
-		return fmt.Sprintf("entry(P%d.id%d)", p+1, id)
+		p, id, a := k.push()
+		return fmt.Sprintf("entry(P%d.id%d.a%d)", p+1, id, a)
 	case kindCPk:
-		f, t := k.span()
-		return fmt.Sprintf("cpack[%d,%d]", f, t)
+		f, t, n := k.span()
+		return fmt.Sprintf("cpack[%d,%d]#%d", f, t, n)
 	}
-	f, t := k.span()
-	return fmt.Sprintf("centry[%d,%d]", f, t)
+	f, t, n := k.span()
+	return fmt.Sprintf("centry[%d,%d]#%d", f, t, n)
+}
+
+func b2i(b bool) uint8 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func setName(s Set) string {
@@ -55,7 +62,7 @@ func (c *Config) describeAct(s *State, a Act) string {
 	case aUpPack:
 		return fmt.Sprintf("client %s uploads its pack", p())
 	case aUpEntry:
-		return fmt.Sprintf("client %s uploads WAL entry id%d (staged)", p(), s.Ps[a.A].K)
+		return fmt.Sprintf("client %s uploads WAL entry id%d.a%d (staged)", p(), s.Ps[a.A].K, s.Ps[a.A].A)
 	case aReadIdx:
 		return fmt.Sprintf("client %s reads the index and validates old refs (or finds a duplicate)", p())
 	case aCas:
@@ -65,9 +72,9 @@ func (c *Config) describeAct(s *State, a Act) string {
 	case aCrash:
 		return fmt.Sprintf("client %s crashes or loses the acknowledgement", p())
 	case aRetrySame:
-		return fmt.Sprintf("client %s retries with the SAME entry id", p())
+		return fmt.Sprintf("client %s retries with the SAME entry id (attempt %d)", p(), s.Ps[a.A].A+b2i(c.FreshKeys))
 	case aRetryNew:
-		return fmt.Sprintf("client %s retries with a NEW entry id", p())
+		return fmt.Sprintf("client %s retries with a NEW entry id (attempt %d)", p(), s.Ps[a.A].A+b2i(c.FreshKeys))
 	case aCPlan:
 		return fmt.Sprintf("compactor C%d plans merging pointers %d..%d (1-based positions)", a.A+1, a.B, a.C)
 	case aCPack:
@@ -92,6 +99,10 @@ func (c *Config) describeAct(s *State, a Act) string {
 		return fmt.Sprintf("replica R%d reads the index (snapshot)", a.A+1)
 	case aRApply:
 		return fmt.Sprintf("replica R%d applies the next pointer of its snapshot (or drops it)", a.A+1)
+	case aExpire:
+		return fmt.Sprintf("client %s passes its publish deadline (may only crash now)", p())
+	case aCExpire:
+		return fmt.Sprintf("compactor C%d passes its publish deadline (may only crash now)", a.A+1)
 	case aRRebuild:
 		return fmt.Sprintf("replica R%d rebuilds from scratch", a.A+1)
 	}

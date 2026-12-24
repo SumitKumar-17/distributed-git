@@ -12,7 +12,10 @@
 (*                                                                         *)
 (* The CONSTANTS CasOn, CheckOn, AdjOn, CompactRefs, GcUnsafe are mutation *)
 (* switches.  RetSafe, GcSnapshot, Win, AckAlready select the assumptions  *)
-(* and weak spots discussed in docs/formal-verification.md.                *)
+(* and weak spots discussed in docs/formal-verification.md.  FreshKeys and *)
+(* Deadline select the garbage collection fix: every attempt (client       *)
+(* retry, compaction plan) writes keys no other attempt writes, and an     *)
+(* attempt past its publish deadline may no longer publish.                *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -33,7 +36,10 @@ CONSTANTS
     GcUnsafe,      \* TRUE: mutant, collector may delete referenced objects
     RetSafe,       \* TRUE: retention exceeds staged-to-publish time
     GcSnapshot,    \* TRUE: collector deletes from a stale scan (as the code does)
-    AckAlready     \* TRUE: node.Push alreadyApplied path acks when ref == new
+    AckAlready,    \* TRUE: node.Push alreadyApplied path acks when ref == new
+    FreshKeys,     \* TRUE: a retry or a new compaction plan writes new keys
+    Deadline,      \* TRUE: an attempt past its deadline may only crash
+    MaxA           \* extra attempts per push under FreshKeys (at most 1)
 
 VARIABLES idx, objs, hist, ps, started, cps, nCmp, gc, nGC, reps
 
@@ -46,12 +52,16 @@ Vals0  == 0..NV
 ZeroRefs == [r \in Refs |-> 0]
 
 (* ---- keys ------------------------------------------------------------- *)
-PackK(p)     == <<"pk", p, 0>>
-EntK(p, k)   == <<"e", p, k>>
-CPackK(f, t) == <<"cpk", f, t>>
-CEntK(f, t)  == <<"ce", f, t>>
-PackOf(key)  == IF key[1] = "e" THEN PackK(key[2]) ELSE CPackK(key[2], key[3])
+\* Keys are <<kind, a, b, attempt>>.  The attempt is always 0 unless FreshKeys.
+PackK(p, a)     == <<"pk", p, 0, a>>
+EntK(p, k, a)   == <<"e", p, k, a>>
+CPackK(f, t, n) == <<"cpk", f, t, n>>
+CEntK(f, t, n)  == <<"ce", f, t, n>>
+PackOf(key)  == IF key[1] = "e" THEN PackK(key[2], key[4])
+                ELSE CPackK(key[2], key[3], key[4])
 IsEntry(key) == key[1] \in {"e", "ce"}
+\* All attempts of one entry id are one id.
+SameId(a, b) == a = b \/ (a[1] = "e" /\ b[1] = "e" /\ a[2] = b[2] /\ a[3] = b[3])
 
 (* ---- ghost history and replay ------------------------------------------ *)
 RECURSIVE ReplayTo(_, _)
@@ -63,8 +73,8 @@ ReplayTo(h, n) ==
 Referenced(ix, key) == \E i \in 1..Len(ix.ents) : ix.ents[i].key = key
 Protected(ix, key)  == \E i \in 1..Len(ix.ents) :
                           ix.ents[i].key = key \/ PackOf(ix.ents[i].key) = key
-HasId(ix, key) == Referenced(ix, key)
-                  \/ \E i \in 1..Len(ix.recent) : ix.recent[i] = key
+HasId(ix, key) == (\E i \in 1..Len(ix.ents) : SameId(ix.ents[i].key, key))
+                  \/ \E i \in 1..Len(ix.recent) : SameId(ix.recent[i], key)
 TrimRecent(s) == IF Len(s) > Win THEN SubSeq(s, Len(s) - Win + 1, Len(s)) ELSE s
 
 (* Content of a compaction entry: absolute ref state at its range end. *)
@@ -73,9 +83,10 @@ EntryRefsAfter(key) ==
 
 (* ---- initial state ----------------------------------------------------- *)
 NoPush == [st |-> "idle", ref |-> CHOOSE r \in Refs : TRUE, old |-> 0, new |-> 0,
-           k |-> 0, obs |-> [ver |-> 0, last |-> 0, front |-> 0, ents |-> <<>>,
+           k |-> 0, a |-> 0, exp |-> FALSE, obs |-> [ver |-> 0, last |-> 0, front |-> 0, ents |-> <<>>,
                               refs |-> ZeroRefs, recent |-> <<>>], way |-> "none"]
-NoCmp  == [st |-> "idle", grp |-> <<>>, pi |-> 0, from |-> 0, to |-> 0]
+NoCmp  == [st |-> "idle", grp |-> <<>>, pi |-> 0, from |-> 0, to |-> 0,
+           at |-> 0, exp |-> FALSE]
 NoRep  == [applied |-> 0, refs |-> ZeroRefs, has |-> FALSE, snap |-> <<>>]
 
 Init ==
@@ -103,23 +114,26 @@ Start(p) ==
     /\ started' = started + 1
     /\ UNCHANGED <<idx, objs, hist, cps, nCmp, gc, nGC, reps>>
 
+\* Past its publish deadline a client can only crash (Deadline).
+Live(p) == ~(Deadline /\ ps[p].exp)
+
 UpPack(p) ==
     /\ ps[p].st = "begin"
-    /\ objs' = objs \cup {PackK(p)}
-    /\ gc' = Reput(PackK(p))
+    /\ objs' = objs \cup {PackK(p, ps[p].a)}
+    /\ gc' = Reput(PackK(p, ps[p].a))
     /\ ps' = [ps EXCEPT ![p].st = "packed"]
-    /\ UNCHANGED <<idx, hist, started, cps, nCmp, gc, nGC, reps>>
+    /\ UNCHANGED <<idx, hist, started, cps, nCmp, nGC, reps>>
 
 UpEntry(p) ==
-    /\ ps[p].st = "packed"
-    /\ objs' = objs \cup {EntK(p, ps[p].k)}
-    /\ gc' = Reput(EntK(p, ps[p].k))
+    /\ ps[p].st = "packed" /\ Live(p)
+    /\ objs' = objs \cup {EntK(p, ps[p].k, ps[p].a)}
+    /\ gc' = Reput(EntK(p, ps[p].k, ps[p].a))
     /\ ps' = [ps EXCEPT ![p].st = "staged"]
     /\ UNCHANGED <<idx, hist, started, cps, nCmp, nGC, reps>>
 
 ReadIdx(p) ==
-    /\ ps[p].st = "staged"
-    /\ LET e == EntK(p, ps[p].k) IN
+    /\ ps[p].st = "staged" /\ Live(p)
+    /\ LET e == EntK(p, ps[p].k, ps[p].a) IN
        \/ /\ HasId(idx, e)                                 \* Duplicate
           /\ ps' = [ps EXCEPT ![p].st = "published", ![p].way = "dup"]
        \/ /\ ~HasId(idx, e) /\ CheckOn /\ idx.refs[ps[p].ref] /= ps[p].old
@@ -137,12 +151,12 @@ PubIdx(ob, p) ==
     LET q == ps[p] IN
     [ob EXCEPT !.ver = idx.ver + 1, !.last = ob.last + 1,
        !.ents = Append(ob.ents, [from |-> ob.last + 1, to |-> ob.last + 1,
-                                 key |-> EntK(p, q.k)]),
+                                 key |-> EntK(p, q.k, q.a)]),
        !.refs[q.ref] = q.new,
-       !.recent = TrimRecent(Append(ob.recent, EntK(p, q.k)))]
+       !.recent = TrimRecent(Append(ob.recent, EntK(p, q.k, q.a)))]
 
 Cas(p) ==
-    /\ ps[p].st = "read"
+    /\ ps[p].st = "read" /\ Live(p)
     /\ \/ /\ (~CasOn \/ idx.ver = ps[p].obs.ver)
           /\ idx' = PubIdx(ps[p].obs, p)
           /\ hist' = Append(hist, [p |-> p, k |-> ps[p].k, ref |-> ps[p].ref,
@@ -162,17 +176,27 @@ Ack(p) ==
 \* A crash after any step, or a lost acknowledgement, leaves the client unsure.
 Crash(p) ==
     /\ ps[p].st \in {"begin", "packed", "staged", "read", "published"}
-    /\ ps' = [ps EXCEPT ![p].st = "unknown", ![p].obs = NoPush.obs]
+    /\ ps' = [ps EXCEPT ![p].st = "unknown", ![p].obs = NoPush.obs, ![p].exp = FALSE]
     /\ UNCHANGED <<idx, objs, hist, started, cps, nCmp, gc, nGC, reps>>
 
+\* The publish deadline passes for an attempt that holds staged objects.
+Expire(p) ==
+    /\ Deadline /\ ~ps[p].exp /\ ps[p].st \in {"packed", "staged", "read"}
+    /\ ps' = [ps EXCEPT ![p].exp = TRUE]
+    /\ UNCHANGED <<idx, objs, hist, started, cps, nCmp, gc, nGC, reps>>
+
+NextAttempt(p) == IF FreshKeys THEN ps[p].a + 1 ELSE ps[p].a
+
 RetrySame(p) ==
-    /\ ps[p].st = "unknown"
-    /\ ps' = [ps EXCEPT ![p].st = "begin", ![p].way = "none"]
+    /\ ps[p].st = "unknown" /\ (~FreshKeys \/ NextAttempt(p) <= MaxA)
+    /\ ps' = [ps EXCEPT ![p].st = "begin", ![p].way = "none", ![p].a = NextAttempt(p)]
     /\ UNCHANGED <<idx, objs, hist, started, cps, nCmp, gc, nGC, reps>>
 
 RetryNew(p) ==
     /\ ps[p].st = "unknown" /\ ps[p].k < MaxK
-    /\ ps' = [ps EXCEPT ![p].st = "begin", ![p].k = @ + 1, ![p].way = "none"]
+    /\ (~FreshKeys \/ NextAttempt(p) <= MaxA)
+    /\ ps' = [ps EXCEPT ![p].st = "begin", ![p].k = @ + 1, ![p].way = "none",
+                         ![p].a = NextAttempt(p)]
     /\ UNCHANGED <<idx, objs, hist, started, cps, nCmp, gc, nGC, reps>>
 
 (* ---- compactors ---------------------------------------------------------- *)
@@ -183,21 +207,24 @@ CPlan(c) ==
          /\ \A q \in 1..j : idx.ents[q].key \in objs       \* refsThrough must load them
          /\ cps' = [cps EXCEPT ![c] = [st |-> "planned", pi |-> i,
                        grp |-> SubSeq(idx.ents, i, j) , from |-> idx.ents[i].from,
-                       to |-> idx.ents[j].to]]
+                       to |-> idx.ents[j].to,
+                       at |-> IF FreshKeys THEN nCmp % 2 ELSE 0, exp |-> FALSE]]
     /\ nCmp' = nCmp + 1
     /\ UNCHANGED <<idx, objs, hist, ps, started, gc, nGC, reps>>
 
+CLive(c) == ~(Deadline /\ cps[c].exp)
+
 CPack(c) ==
-    /\ cps[c].st = "planned"
-    /\ objs' = objs \cup {CPackK(cps[c].from, cps[c].to)}
-    /\ gc' = Reput(CPackK(cps[c].from, cps[c].to))
+    /\ cps[c].st = "planned" /\ CLive(c)
+    /\ objs' = objs \cup {CPackK(cps[c].from, cps[c].to, cps[c].at)}
+    /\ gc' = Reput(CPackK(cps[c].from, cps[c].to, cps[c].at))
     /\ cps' = [cps EXCEPT ![c].st = "cpacked"]
     /\ UNCHANGED <<idx, hist, ps, started, nCmp, nGC, reps>>
 
 CEnt(c) ==
-    /\ cps[c].st = "cpacked"
-    /\ objs' = objs \cup {CEntK(cps[c].from, cps[c].to)}
-    /\ gc' = Reput(CEntK(cps[c].from, cps[c].to))
+    /\ cps[c].st = "cpacked" /\ CLive(c)
+    /\ objs' = objs \cup {CEntK(cps[c].from, cps[c].to, cps[c].at)}
+    /\ gc' = Reput(CEntK(cps[c].from, cps[c].to, cps[c].at))
     /\ cps' = [cps EXCEPT ![c].st = "cstaged"]
     /\ UNCHANGED <<idx, hist, ps, started, nCmp, nGC, reps>>
 
@@ -206,7 +233,7 @@ FindPos(c) == IF \E k \in 1..Len(idx.ents) : idx.ents[k].key = cps[c].grp[1].key
                 THEN CHOOSE k \in 1..Len(idx.ents) : idx.ents[k].key = cps[c].grp[1].key
                 ELSE 0
 MergedPtr(c) == [from |-> cps[c].from, to |-> cps[c].to,
-                 key |-> CEntK(cps[c].from, cps[c].to)]
+                 key |-> CEntK(cps[c].from, cps[c].to, cps[c].at)]
 Replace(c, pos) ==
     LET n == Len(cps[c].grp)
         pre == IF pos > 1 THEN SubSeq(idx.ents, 1, pos - 1) ELSE <<>>
@@ -217,7 +244,7 @@ Replace(c, pos) ==
                    !.refs = IF CompactRefs = "dropIdx" THEN ZeroRefs ELSE @]
 
 CCas(c) ==
-    /\ cps[c].st = "cstaged"
+    /\ cps[c].st = "cstaged" /\ CLive(c)
     /\ LET pos == IF AdjOn THEN FindPos(c) ELSE cps[c].pi
            n   == Len(cps[c].grp)
            okAdj == /\ pos >= 1 /\ pos + n - 1 <= Len(idx.ents)
@@ -232,18 +259,33 @@ CCrash(c) ==
     /\ cps' = [cps EXCEPT ![c] = NoCmp]
     /\ UNCHANGED <<idx, objs, hist, ps, started, nCmp, gc, nGC, reps>>
 
+CExpire(c) ==
+    /\ Deadline /\ ~cps[c].exp /\ cps[c].st \in {"cpacked", "cstaged"}
+    /\ cps' = [cps EXCEPT ![c].exp = TRUE]
+    /\ UNCHANGED <<idx, objs, hist, ps, started, nCmp, gc, nGC, reps>>
+
 (* ---- collector ------------------------------------------------------------ *)
-InFlight(key) ==
+\* The key belongs to an attempt that may still publish.  With skipExp, an
+\* attempt past its deadline does not count: it can only crash.
+InFlight(key, skipExp) ==
     \/ /\ key[1] = "pk"
-       /\ ps[key[2]].st \in {"packed", "staged", "read"}
+       /\ ps[key[2]].st \in {"packed", "staged", "read"} /\ ps[key[2]].a = key[4]
+       /\ ~(skipExp /\ ps[key[2]].exp)
     \/ /\ key[1] = "cpk"
        /\ \E c \in Comps : cps[c].st \in {"cpacked", "cstaged"}
                            /\ cps[c].from = key[2] /\ cps[c].to = key[3]
+                           /\ cps[c].at = key[4] /\ ~(skipExp /\ cps[c].exp)
     \/ /\ key[1] = "e"
        /\ ps[key[2]].st \in {"staged", "read"} /\ ps[key[2]].k = key[3]
+       /\ ps[key[2]].a = key[4] /\ ~(skipExp /\ ps[key[2]].exp)
     \/ /\ key[1] = "ce"
        /\ \E c \in Comps : cps[c].st = "cstaged"
                            /\ cps[c].from = key[2] /\ cps[c].to = key[3]
+                           /\ cps[c].at = key[4] /\ ~(skipExp /\ cps[c].exp)
+
+\* May the collector treat the key as past its retention window?
+RetentionOK(k) == IF RetSafe THEN ~InFlight(k, FALSE)
+                  ELSE IF Deadline THEN ~InFlight(k, TRUE) ELSE TRUE
 
 LiveEntries == {idx.ents[i].key : i \in 1..Len(idx.ents)}
 LiveReadable == \A k \in LiveEntries : k \in objs
@@ -251,7 +293,7 @@ EntryObjs == {k \in objs : IsEntry(k)}
 
 \* Objects whose retention window may have elapsed at scan time: unprotected by
 \* the index and, under the retention assumption, not owned by a live attempt.
-Eligible == {k \in objs : ~Protected(idx, k) /\ (~RetSafe \/ ~InFlight(k))}
+Eligible == {k \in objs : ~Protected(idx, k) /\ RetentionOK(k)}
 
 \* The scan lists the objects (X is the nondeterministic set of those older than
 \* the retention window) and fixes what the run will delete.  Entries are
@@ -264,8 +306,13 @@ GScan ==
              retE  == {k \in EntryObjs : k \notin LiveEntries /\ k \notin X}
              livePk == {PackOf(k) : k \in LiveEntries}
              cand == {PackOf(k) : k \in orphE} \ (livePk \cup {PackOf(k) : k \in retE})
+             \* FreshKeys: an expired pack that no entry object names (its
+             \* client died after the pack upload) is collected on its own stamp.
+             orphP == {k \in X : ~IsEntry(k) /\ k \notin livePk
+                                 /\ ~\E e \in EntryObjs : PackOf(e) = k}
          IN gc' = [st |-> "scanned", dE |-> orphE,
-                   dP |-> IF GcSnapshot THEN cand \cap objs ELSE cand \cap objs \cap X]
+                   dP |-> (IF GcSnapshot THEN cand \cap objs ELSE cand \cap objs \cap X)
+                          \cup (IF FreshKeys THEN orphP ELSE {})]
     /\ nGC' = nGC + 1
     /\ UNCHANGED <<idx, objs, hist, ps, started, cps, nCmp, reps>>
 
@@ -327,7 +374,9 @@ RRebuild(r) ==
 Next ==
     \/ \E p \in Pushes : Start(p) \/ UpPack(p) \/ UpEntry(p) \/ ReadIdx(p) \/ Cas(p)
                          \/ Ack(p) \/ Crash(p) \/ RetrySame(p) \/ RetryNew(p)
+                         \/ Expire(p)
     \/ \E c \in Comps : CPlan(c) \/ CPack(c) \/ CEnt(c) \/ CCas(c) \/ CCrash(c)
+                         \/ CExpire(c)
     \/ \E k \in objs : GDelE(k) \/ GDelP(k) \/ GDelAny(k)
     \/ GScan \/ GEnd
     \/ \E r \in Reps : RRead(r) \/ RApply(r) \/ RRebuild(r)
@@ -346,6 +395,7 @@ TypeOK ==
     /\ \A p \in Pushes : ps[p].st \in {"idle", "begin", "packed", "staged", "read",
               "published", "acked", "rejected", "unknown"}
                          /\ ps[p].ref \in Refs /\ ps[p].k \in 0..MaxK
+                         /\ ps[p].a \in 0..MaxA /\ ps[p].exp \in BOOLEAN
     /\ \A r \in Reps : reps[r].refs \in [Refs -> Vals0] /\ reps[r].applied \in Nat
     /\ gc.st \in {"idle", "scanned"}
     /\ \A i \in 1..Len(hist) : hist[i].ref \in Refs

@@ -3,8 +3,15 @@ package model
 import "math/bits"
 
 // Key ids. Objects are identified by a small integer so that sets of objects
-// are bitsets: packs 0..3, push entries 4..19 (p*4+k), compaction packs
-// 20..83 and compaction entries 84..147 (both (from-1)*8+(to-1)).
+// are bitsets. Every key carries an attempt number a (0 or 1) that is always 0
+// unless Config.FreshKeys is set, in which case a retry writes new keys:
+//
+//	packs            0..7     p*2 + a
+//	push entries     8..23    8 + p*4 + k*2 + a
+//	compaction packs 24..151  24 + ((from-1)*8 + (to-1))*2 + n
+//	compaction ents  152..279 152 + the same
+//
+// n is the compaction plan token (0 or 1).
 type Key uint8
 
 const (
@@ -14,56 +21,70 @@ const (
 	kindCE
 )
 
-func pkKey(p int) Key     { return Key(p) }
-func entKey(p, k int) Key { return Key(4 + p*4 + k) }
-func cpkKey(f, t int) Key { return Key(20 + (f-1)*8 + (t - 1)) }
-func ceKey(f, t int) Key  { return Key(84 + (f-1)*8 + (t - 1)) }
+func pkKey(p, a int) Key     { return Key(p*2 + a) }
+func entKey(p, k, a int) Key { return Key(8 + p*4 + k*2 + a) }
+func cpkKey(f, t, n int) Key { return Key(24 + ((f-1)*8+(t-1))*2 + n) }
+func ceKey(f, t, n int) Key  { return Key(152 + ((f-1)*8+(t-1))*2 + n) }
 func (k Key) kind() int {
 	switch {
-	case k < 4:
+	case k < 8:
 		return kindPk
-	case k < 20:
+	case k < 24:
 		return kindE
-	case k < 84:
+	case k < 152:
 		return kindCPk
 	}
 	return kindCE
 }
 
-// push returns (p, k) of a push entry key.
-func (k Key) push() (p, id int) { return int(k-4) / 4, int(k-4) % 4 }
+// push returns (p, k, a) of a push entry key.
+func (k Key) push() (p, id, a int) {
+	v := int(k) - 8
+	return v / 4, v % 4 / 2, v % 2
+}
 
-// span returns (from, to) of a compaction key.
-func (k Key) span() (f, t int) {
-	base := 20
+// span returns (from, to, n) of a compaction key.
+func (k Key) span() (f, t, n int) {
+	base := 24
 	if k.kind() == kindCE {
-		base = 84
+		base = 152
 	}
 	v := int(k) - base
-	return v/8 + 1, v%8 + 1
+	return v/16 + 1, v/2%8 + 1, v % 2
 }
 
 func (k Key) isEntry() bool { return k.kind() == kindE || k.kind() == kindCE }
 
+// sameID reports whether two keys name the same entry id (all attempts of one
+// id are one id; a compaction entry is its own id).
+func sameID(a, b Key) bool {
+	if a.kind() == kindE && b.kind() == kindE {
+		p1, k1, _ := a.push()
+		p2, k2, _ := b.push()
+		return p1 == p2 && k1 == k2
+	}
+	return a == b
+}
+
 func packOf(k Key) Key {
 	if k.kind() == kindE {
-		p, _ := k.push()
-		return pkKey(p)
+		p, _, a := k.push()
+		return pkKey(p, a)
 	}
-	f, t := k.span()
-	return cpkKey(f, t)
+	f, t, n := k.span()
+	return cpkKey(f, t, n)
 }
 
 // Set is a bitset over keys.
-type Set [3]uint64
+type Set [5]uint64
 
 func (s *Set) add(k Key)     { s[k>>6] |= 1 << (k & 63) }
 func (s *Set) del(k Key)     { s[k>>6] &^= 1 << (k & 63) }
 func (s Set) has(k Key) bool { return s[k>>6]>>(k&63)&1 == 1 }
-func (s Set) empty() bool    { return s[0]|s[1]|s[2] == 0 }
+func (s Set) empty() bool    { return s[0]|s[1]|s[2]|s[3]|s[4] == 0 }
 func (s Set) keys() []Key {
 	var out []Key
-	for w := 0; w < 3; w++ {
+	for w := 0; w < 5; w++ {
 		x := s[w]
 		for x != 0 {
 			b := bits.TrailingZeros64(x)
@@ -109,11 +130,13 @@ func (ix *Index) protected(k Key) bool {
 }
 
 func (ix *Index) hasID(k Key) bool {
-	if ix.referenced(k) {
-		return true
+	for i := 0; i < int(ix.N); i++ {
+		if sameID(ix.Ents[i].Key, k) {
+			return true
+		}
 	}
 	for i := 0; i < int(ix.NRec); i++ {
-		if ix.Recent[i] == k {
+		if sameID(ix.Recent[i], k) {
 			return true
 		}
 	}
@@ -144,6 +167,8 @@ const (
 // Push is one logical push with its client state.
 type Push struct {
 	St, Ref, Old, New, K, Way uint8
+	A                         uint8 // attempt number (FreshKeys), selects the keys
+	Exp                       bool  // past the publish deadline (Deadline): may only crash
 	Obs                       Index // valid only in stRead
 }
 
@@ -162,6 +187,8 @@ type Cmp struct {
 	Grp      [MaxSeq]Ptr
 	Pi       uint8 // plan-time position, 1 based
 	From, To uint8
+	At       uint8 // plan token: selects the keys (FreshKeys)
+	Exp      bool  // past the publish deadline (Deadline): may only crash
 }
 
 // Rep is one replica.
@@ -219,7 +246,14 @@ func (s *State) hash() [2]uint64 {
 			w(uint8(x >> (8 * i)))
 		}
 	}
-	setw := func(x Set) { w64(x[0]); w64(x[1]); w64(x[2]) }
+	wb := func(b bool) {
+		if b {
+			w(1)
+		} else {
+			w(0)
+		}
+	}
+	setw := func(x Set) { w64(x[0]); w64(x[1]); w64(x[2]); w64(x[3]); w64(x[4]) }
 	ptrs := func(n uint8, a *[MaxSeq]Ptr) {
 		w(n)
 		for i := 0; i < int(n); i++ {
@@ -260,6 +294,8 @@ func (s *State) hash() [2]uint64 {
 		w(p.New)
 		w(p.K)
 		w(p.Way)
+		w(p.A)
+		wb(p.Exp)
 		if p.St == stRead {
 			idx(&p.Obs)
 		}
@@ -272,6 +308,8 @@ func (s *State) hash() [2]uint64 {
 		w(c.Pi)
 		w(c.From)
 		w(c.To)
+		w(c.At)
+		wb(c.Exp)
 	}
 	w(s.NCmp)
 	w(s.Gc.St)

@@ -24,6 +24,8 @@ const (
 	aRRead
 	aRApply
 	aRRebuild
+	aExpire
+	aCExpire
 )
 
 // Act identifies one transition.
@@ -55,50 +57,62 @@ func (c *Config) pubIdx(ob *Index, cur *Index, p int, ps *Push) Index {
 	n := *ob
 	n.Ver = cur.Ver + 1
 	n.Last = ob.Last + 1
-	n.Ents[n.N] = Ptr{From: n.Last, To: n.Last, Key: entKey(p, int(ps.K))}
+	n.Ents[n.N] = Ptr{From: n.Last, To: n.Last, Key: entKey(p, int(ps.K), int(ps.A))}
 	n.N++
 	n.Refs[ps.Ref] = ps.New
-	n.Recent[n.NRec] = entKey(p, int(ps.K))
+	n.Recent[n.NRec] = entKey(p, int(ps.K), int(ps.A))
 	n.NRec++
 	trim(c, &n)
 	return n
 }
 
-func (c *Config) inFlight(s *State, k Key) bool {
+// inFlight reports whether k belongs to an attempt that may still publish.
+// With skipExpired, attempts past their publish deadline do not count: they
+// can only crash.
+func (c *Config) inFlight(s *State, k Key, skipExpired bool) bool {
 	switch k.kind() {
 	case kindPk:
-		st := s.Ps[int(k)].St
-		return st == stPacked || st == stStaged || st == stRead
-	case kindCPk:
-		f, t := k.span()
-		for i := 0; i < c.NC; i++ {
-			cp := &s.Cps[i]
-			if (cp.St == cPacked || cp.St == cStaged) && int(cp.From) == f && int(cp.To) == t {
-				return true
-			}
-		}
-		return false
+		ps := &s.Ps[int(k)/2]
+		st := ps.St
+		return (st == stPacked || st == stStaged || st == stRead) && int(ps.A) == int(k)%2 && !(skipExpired && ps.Exp)
+	case kindE:
+		p, id, a := k.push()
+		ps := &s.Ps[p]
+		return (ps.St == stStaged || ps.St == stRead) && int(ps.K) == id && int(ps.A) == a && !(skipExpired && ps.Exp)
 	}
-	if k.kind() == kindE {
-		p, id := k.push()
-		st := s.Ps[p].St
-		return (st == stStaged || st == stRead) && int(s.Ps[p].K) == id
-	}
-	f, t := k.span()
+	f, t, n := k.span()
 	for i := 0; i < c.NC; i++ {
 		cp := &s.Cps[i]
-		if cp.St == cStaged && int(cp.From) == f && int(cp.To) == t {
+		if int(cp.From) != f || int(cp.To) != t || int(cp.At) != n || (skipExpired && cp.Exp) {
+			continue
+		}
+		if k.kind() == kindCPk && (cp.St == cPacked || cp.St == cStaged) {
+			return true
+		}
+		if k.kind() == kindCE && cp.St == cStaged {
 			return true
 		}
 	}
 	return false
 }
 
+// retentionOK reports whether the collector may treat k as past retention
+// (given that the index does not protect it).
+func (c *Config) retentionOK(s *State, k Key) bool {
+	switch {
+	case c.RetSafe:
+		return !c.inFlight(s, k, false)
+	case c.Deadline:
+		return !c.inFlight(s, k, true)
+	}
+	return true
+}
+
 func (c *Config) entryRefsAfter(s *State, k Key) [MaxRefs]uint8 {
 	if c.CompactRefs == "dropEntry" {
 		return [MaxRefs]uint8{}
 	}
-	_, t := k.span()
+	_, t, _ := k.span()
 	return s.replayTo(t)
 }
 
@@ -107,8 +121,15 @@ func (c *Config) Succ(s *State, emit emitFn) {
 	// ---- clients ----
 	for p := 0; p < c.NP; p++ {
 		ps := &s.Ps[p]
-		switch ps.St {
-		case stIdle:
+		expired := c.Deadline && ps.Exp
+		if c.Deadline && !ps.Exp && (ps.St == stPacked || ps.St == stStaged || ps.St == stRead) {
+			ns := *s
+			ns.Ps[p].Exp = true
+			emit(Act{Kind: aExpire, A: p}, ns, "")
+		}
+		switch {
+		case expired: // past the deadline: no further progress, only a crash below
+		case ps.St == stIdle:
 			if p == 0 || s.Ps[p-1].St != stIdle {
 				for r := 0; r < c.NRefs; r++ {
 					for o := 0; o <= c.NV; o++ {
@@ -124,21 +145,21 @@ func (c *Config) Succ(s *State, emit emitFn) {
 					}
 				}
 			}
-		case stBegin:
+		case ps.St == stBegin:
 			ns := *s
-			ns.Objs.add(pkKey(p))
-			c.reput(&ns, pkKey(p))
+			ns.Objs.add(pkKey(p, int(ps.A)))
+			c.reput(&ns, pkKey(p, int(ps.A)))
 			ns.Ps[p].St = stPacked
 			emit(Act{Kind: aUpPack, A: p}, ns, "")
-		case stPacked:
+		case ps.St == stPacked:
 			ns := *s
-			e := entKey(p, int(ps.K))
+			e := entKey(p, int(ps.K), int(ps.A))
 			ns.Objs.add(e)
 			c.reput(&ns, e)
 			ns.Ps[p].St = stStaged
 			emit(Act{Kind: aUpEntry, A: p}, ns, "")
-		case stStaged:
-			e := entKey(p, int(ps.K))
+		case ps.St == stStaged:
+			e := entKey(p, int(ps.K), int(ps.A))
 			cur := int(s.Idx.Refs[ps.Ref])
 			switch {
 			case s.Idx.hasID(e):
@@ -159,7 +180,7 @@ func (c *Config) Succ(s *State, emit emitFn) {
 				ns.Ps[p].Obs = s.Idx
 				emit(Act{Kind: aReadIdx, A: p}, ns, "")
 			}
-		case stRead:
+		case ps.St == stRead:
 			if !c.CasOn || s.Idx.Ver == ps.Obs.Ver {
 				if int(s.NHist) < MaxSeq && ps.Obs.Last < MaxSeq-1 && int(ps.Obs.N) < MaxSeq {
 					ns := *s
@@ -174,24 +195,30 @@ func (c *Config) Succ(s *State, emit emitFn) {
 				ns.Ps[p].St, ns.Ps[p].Obs = stStaged, Index{}
 				emit(Act{Kind: aCas, A: p}, ns, "")
 			}
-		case stPublished:
+		case ps.St == stPublished:
 			ns := *s
 			ns.Ps[p].St = stAcked
 			emit(Act{Kind: aAck, A: p}, ns, "")
 		}
 		if ps.St >= stBegin && ps.St <= stPublished {
 			ns := *s
-			ns.Ps[p].St, ns.Ps[p].Obs = stUnknown, Index{}
+			ns.Ps[p].St, ns.Ps[p].Obs, ns.Ps[p].Exp = stUnknown, Index{}, false
 			emit(Act{Kind: aCrash, A: p}, ns, "")
 		}
 		if ps.St == stUnknown {
-			ns := *s
-			ns.Ps[p].St, ns.Ps[p].Way = stBegin, wayNone
-			emit(Act{Kind: aRetrySame, A: p}, ns, "")
-			if int(ps.K) < c.MaxK {
+			next := ps.A
+			if c.FreshKeys {
+				next++ // a retry writes keys nobody wrote before
+			}
+			if !c.FreshKeys || int(next) <= c.MaxA {
 				ns := *s
-				ns.Ps[p].St, ns.Ps[p].Way, ns.Ps[p].K = stBegin, wayNone, ps.K+1
-				emit(Act{Kind: aRetryNew, A: p}, ns, "")
+				ns.Ps[p].St, ns.Ps[p].Way, ns.Ps[p].A = stBegin, wayNone, next
+				emit(Act{Kind: aRetrySame, A: p}, ns, "")
+				if int(ps.K) < c.MaxK {
+					ns := *s
+					ns.Ps[p].St, ns.Ps[p].Way, ns.Ps[p].K, ns.Ps[p].A = stBegin, wayNone, ps.K+1, next
+					emit(Act{Kind: aRetryNew, A: p}, ns, "")
+				}
 			}
 		}
 	}
@@ -199,8 +226,15 @@ func (c *Config) Succ(s *State, emit emitFn) {
 	// ---- compactors ----
 	for ci := 0; ci < c.NC; ci++ {
 		cp := &s.Cps[ci]
-		switch cp.St {
-		case cIdle:
+		cexpired := c.Deadline && cp.Exp
+		if c.Deadline && !cp.Exp && (cp.St == cPacked || cp.St == cStaged) {
+			ns := *s
+			ns.Cps[ci].Exp = true
+			emit(Act{Kind: aCExpire, A: ci}, ns, "")
+		}
+		switch {
+		case cexpired: // past the deadline: only a crash below
+		case cp.St == cIdle:
 			if int(s.NCmp) < c.MaxCmp {
 				n := int(s.Idx.N)
 				for i := 1; i <= n; i++ {
@@ -216,6 +250,9 @@ func (c *Config) Succ(s *State, emit emitFn) {
 						}
 						ns := *s
 						g := Cmp{St: cPlanned, Pi: uint8(i), From: s.Idx.Ents[i-1].From, To: s.Idx.Ents[j-1].To}
+						if c.FreshKeys {
+							g.At = s.NCmp % 2 // each plan writes its own keys
+						}
 						g.N = uint8(j - i + 1)
 						copy(g.Grp[:], s.Idx.Ents[i-1:j])
 						ns.Cps[ci] = g
@@ -224,20 +261,20 @@ func (c *Config) Succ(s *State, emit emitFn) {
 					}
 				}
 			}
-		case cPlanned:
+		case cp.St == cPlanned:
 			ns := *s
-			ns.Objs.add(cpkKey(int(cp.From), int(cp.To)))
-			c.reput(&ns, cpkKey(int(cp.From), int(cp.To)))
+			ns.Objs.add(cpkKey(int(cp.From), int(cp.To), int(cp.At)))
+			c.reput(&ns, cpkKey(int(cp.From), int(cp.To), int(cp.At)))
 			ns.Cps[ci].St = cPacked
 			emit(Act{Kind: aCPack, A: ci}, ns, "")
-		case cPacked:
+		case cp.St == cPacked:
 			ns := *s
-			e := ceKey(int(cp.From), int(cp.To))
+			e := ceKey(int(cp.From), int(cp.To), int(cp.At))
 			ns.Objs.add(e)
 			c.reput(&ns, e)
 			ns.Cps[ci].St = cStaged
 			emit(Act{Kind: aCEnt, A: ci}, ns, "")
-		case cStaged:
+		case cp.St == cStaged:
 			ns := *s
 			ix := &s.Idx
 			n := int(cp.N)
@@ -266,7 +303,7 @@ func (c *Config) Succ(s *State, emit emitFn) {
 					ents[m] = ix.Ents[k]
 					m++
 				}
-				ents[m] = Ptr{From: cp.From, To: cp.To, Key: ceKey(int(cp.From), int(cp.To))}
+				ents[m] = Ptr{From: cp.From, To: cp.To, Key: ceKey(int(cp.From), int(cp.To), int(cp.At))}
 				m++
 				for k := pos - 1 + n; k < int(ix.N); k++ {
 					ents[m] = ix.Ents[k]
@@ -307,7 +344,7 @@ func (c *Config) Succ(s *State, emit emitFn) {
 		if readable {
 			var elig []Key
 			for _, k := range objKeys {
-				if !s.Idx.protected(k) && (!c.RetSafe || !c.inFlight(s, k)) {
+				if !s.Idx.protected(k) && c.retentionOK(s, k) {
 					elig = append(elig, k)
 				}
 			}
@@ -334,6 +371,24 @@ func (c *Config) Succ(s *State, emit emitFn) {
 					pk := packOf(k)
 					if !livePk.has(pk) && !retPk.has(pk) && s.Objs.has(pk) && (c.GcSnapshot || x.has(pk)) {
 						cand.add(pk)
+					}
+				}
+				if c.FreshKeys {
+					// Orphan packs: no entry object names them and their own
+					// stamp is past retention (a client died after its pack).
+					for _, k := range x.keys() {
+						if k.isEntry() || livePk.has(k) {
+							continue
+						}
+						named := false
+						for _, e := range objKeys {
+							if e.isEntry() && packOf(e) == k {
+								named = true
+							}
+						}
+						if !named {
+							cand.add(k)
+						}
 					}
 				}
 				ns := *s
@@ -422,7 +477,7 @@ func (c *Config) Succ(s *State, emit emitFn) {
 				if ptr.Key.kind() == kindCE {
 					ns.Reps[ri].Refs = c.entryRefsAfter(s, ptr.Key)
 				} else {
-					p, _ := ptr.Key.push()
+					p, _, _ := ptr.Key.push()
 					ns.Reps[ri].Refs[s.Ps[p].Ref] = s.Ps[p].New
 				}
 			}

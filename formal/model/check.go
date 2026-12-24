@@ -33,6 +33,7 @@ type node struct {
 // first violation, returning a shortest counterexample.
 func Run(cfg Config) *Result {
 	start := time.Now()
+	cfg.validate()
 	res := &Result{Config: cfg, Complete: true}
 	invs := cfg.invs()
 	seen := map[[2]uint64]int32{}

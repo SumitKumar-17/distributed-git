@@ -4,12 +4,12 @@
 
 ```
 repos/<repo>/index.json                 CAS-published index (the only mutable key)
-repos/<repo>/wal/<id>.wal               immutable WAL entry (JSON header + pack reference)
-repos/<repo>/packs/<sha256>.pack        immutable packfile data
+repos/<repo>/wal/<id>.<ms>-<nonce>.wal  immutable WAL entry (JSON header + pack reference), one key per staging attempt
+repos/<repo>/packs/<sha256>.<ms>-<nonce>.pack   immutable packfile data, one key per staging attempt
 nodes/<node>.json                       optional node registration (advisory)
 ```
 
-Every key except `index.json` is write-once. Keys derive from content or from a client supplied idempotency id, so retries are safe.
+Every key except `index.json` is write-once, and since the garbage collection fix no key is ever written twice: `<ms>-<nonce>` is the attempt stamp (Unix milliseconds of the start of staging plus 4 random bytes, `wal.Attempt`), so a retry of the same push id, an identical pack from another push, or a second compactor merging the same range all write fresh keys. Idempotency is by entry `id`, resolved in the index at publication. Objects written by earlier versions have the legacy keys `wal/<id>.wal` and `packs/<sha256>.pack`; pointers carry the key, so both kinds are read and collected.
 
 ## WAL entry
 
@@ -55,20 +55,29 @@ Each pointer covers `[from, seq]` (`from` omitted for a single push). Pointers t
 
 ### Compaction (geometric, recorded in the log)
 
-Pointers are bucketed into tiers by pack size (`tier = bitlen(size / base) / 2`, so each tier is 4x larger). When the trailing run of adjacent pointers in the same tier reaches `MinMerge` (default 4), they are merged: a compaction WAL entry is written whose pack holds `reachable(refs at to) minus reachable(refs at from-1)` and whose `refs_after` is the absolute ref state at `to`. One CAS on the index replaces the merged pointers by one pointer, after checking they are still adjacent and unchanged. The merged pointer may itself fill a tier and trigger a cascade. A full restore replays O(log n) pointers.
+The merge rule is the suffix ratio rule (D15). Scanning from the newest pointer, find the rightmost pointer `i` that has at least `MinMerge` (default 4) pointers starting at it and whose pack size is below `ratio` (default 1/3) times the sum of the sizes after it; merge `[i, n)`. A compaction WAL entry is written whose pack holds `reachable(refs at to) minus reachable(refs at from-1)` and whose `refs_after` is the absolute ref state at `to`. One CAS on the index replaces the merged pointers by one pointer, after checking they are still adjacent and unchanged, and compaction repeats until the rule finds nothing. When it stops, every pointer with `MinMerge` or more pointers behind it holds at least `ratio` times its tail, so the tail grows by `1 + ratio` per pointer going left and the index holds at most `MinMerge + log_{1+ratio}(total bytes / smallest push)` pointers for any push size distribution. Measured: 8 to 57 pointers over 20000 pushes for identical, lognormal (sigma 0.3 to 2), bimodal, alternating, growing and shrinking sizes (bound 39 to 98), write amplification 6.0 at lognormal sigma 0.6 (rewritten bytes per pushed byte, `growth_test.go`; 4.8 to 6.7 across the workloads in the exploration run). A full restore replays that many packs. The earlier size tier rule (pointers bucketed by `bitlen(size/4096)/2`, trailing same-tier run of 4) left the index growing linearly with varied sizes: 15263 pointers after 20000 pushes at lognormal sigma 0.3, and 65 of 80 with the real compactor at sigma 1.0 (now 8).
 
 Replica catch-up applies every pointer with `seq > applied_seq`. A compaction pointer that straddles the replica's position is applied in full: its pack only adds objects and its ref state is absolute. If the first needed pointer starts beyond `applied_seq + 1`, the replica rebuilds from scratch.
 
-Garbage collection deletes entries and packs not referenced by the index only after a retention window (`Collect`).
+### Garbage collection
+
+`Collect` deletes entries and packs the index does not reference. Soundness rests on four rules, all enforced in code:
+
+1. Attempt keys are write-once, so a key's content and stamp never change. "Older than retention" is a stable verdict and no delete can race a rewrite (the race fixed here: a stale expired verdict deleted a key that a retry had just rewritten, leaving the index pointing at nothing).
+2. Publish deadline: `index.Publish*` rejects an entry whose `created_at` (set at the start of staging) is older than `MaxStageAge` (default 5 minutes) with `ErrStageExpired`; the caller stages it again as a new attempt. The check runs on every CAS attempt, right before the CAS is sent.
+3. `Collect` rejects a retention below `MinRetention` (default 15 minutes, 3 times the deadline) with `ErrRetentionTooShort`. `Compactor.Unsafe` bypasses this for tests only.
+4. A pack is deleted only with the entry that names it, or when no entry names it and its own key stamp is past retention (a client that died between pack and entry upload; these used to leak forever). Legacy keys keep the old content hash sharing, so an entry's pack is kept while any retained entry names it, and legacy entries are re-read right before deletion (narrowing, not closing, the old race).
+
+A conforming publisher stops `MaxStageAge` after staging, `Collect` deletes only objects older than at least three times that, so an object `Collect` may delete can no longer be published. The residual assumptions are bounded clock skew between clients and collectors and a CAS round trip bounded by the margin (`MinRetention - MaxStageAge`). `index.Options.VerifyStaged` (default off) adds defense in depth: right before the CAS it confirms with one LIST per distinct key (entry and pack per entry, cached across CAS retries of one call) that the staged objects still exist, returning `ErrStagedMissing`. It was left off by default because with write-once keys and the deadline it does not close any window that the argument leaves open (a check followed by a CAS cannot be atomic with a concurrent delete), it only protects against deletion by something other than `Collect` such as a bucket lifecycle rule, and it costs 2 LIST calls per entry (verified by `TestVerifyStagedCost`). The model (`docs/formal-verification.md`) checks the rules 1, 2 and 4 together.
 
 `refs` is the authoritative ref state at `last_seq`, stored in the index so CAS validation of `old` values needs no replay. Publication is `PutIf(index.json, new, etag)`.
 
 ## Publish algorithm
 
-1. Upload pack (idempotent key).
-2. Upload WAL entry (idempotent key).
+1. Upload pack (attempt key).
+2. Upload WAL entry (attempt key; its `created_at` starts the publish deadline).
 3. Read index + ETag.
-4. Check each `ref_update.old` against `index.refs`. Mismatch: reject push (stale old). Match: build new index with `seq = last_seq+1`.
+4. Reject entries older than `MaxStageAge` (restage). Check each `ref_update.old` against `index.refs`. Mismatch: reject push (stale old). Match: build new index with `seq = last_seq+1`.
 5. `PutIf` with the ETag. On precondition failure go to 3 (bounded retries, jittered backoff).
 6. Ack client only after step 5 succeeds. Then apply locally and gossip.
 

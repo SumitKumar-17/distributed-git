@@ -146,7 +146,7 @@ func TestCompactionPreservesBranchCreateAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.compactor(t, st)
-	c.MinMerge, c.BaseBytes = 2, 1<<20 // single tier: merge everything
+	c.MinMerge, c.Ratio = 2, 1e9 // merge everything
 	if res, err := c.Compact(ctx, "o/r"); err != nil || res.Skipped {
 		t.Fatalf("%+v %v", res, err)
 	}

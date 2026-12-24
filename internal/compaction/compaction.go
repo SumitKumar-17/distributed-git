@@ -3,7 +3,8 @@
 //
 // Model. The index holds an ordered list of pointers. A pointer covers either
 // one push or, after compaction, a contiguous range [from, to] of earlier
-// pushes. Merging k adjacent pointers of similar size produces one pointer
+// pushes. Merging k adjacent pointers (chosen by the suffix ratio rule, see
+// plan) produces one pointer
 // whose WAL entry carries one pack (the objects introduced by the range) and
 // the absolute ref state at `to`. Sizes therefore form a geometric staircase
 // (large old packs, small recent ones) and each byte is rewritten O(log n)
@@ -43,7 +44,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/bits"
 	"math/rand"
 	"sort"
 	"time"
@@ -59,12 +59,13 @@ type Compactor struct {
 	Replica *materializer.Replica
 	Node    string
 	Log     *slog.Logger
-	// MinMerge is how many adjacent same-tier pointers trigger a merge
-	// (default 4). MinEntries is accepted as a legacy alias.
+	// MinMerge is the fewest pointers a merge may combine (default 4). MinEntries is accepted as a legacy alias.
 	MinMerge   int
 	MinEntries int
-	// BaseBytes and TierBits define tiers: tier = bitlen(size/BaseBytes)/TierBits,
-	// so with TierBits=2 each tier is 4x larger than the previous one.
+	// Ratio is the suffix ratio of the merge rule (default 1/3), see plan.
+	Ratio float64
+	// BaseBytes and TierBits belonged to the old size tier rule and are
+	// ignored; they remain so existing literals keep compiling.
 	BaseBytes int64
 	TierBits  int
 	// RepackLocal also consolidates the local git packs after a merge.
@@ -114,32 +115,38 @@ func (c *Compactor) minMerge() int {
 	return 4
 }
 
-func (c *Compactor) tier(size int64) int {
-	base, tb := c.BaseBytes, c.TierBits
-	if base <= 0 {
-		base = 4096
+// ratio is the suffix ratio: a pointer smaller than ratio times everything
+// after it violates the geometric invariant (default 1/3, so every pointer
+// holds at least a quarter of itself plus its tail).
+func (c *Compactor) ratio() float64 {
+	if c.Ratio > 0 {
+		return c.Ratio
 	}
-	if tb <= 0 {
-		tb = 2
-	}
-	return bits.Len64(uint64(size/base)) / tb
+	return 1.0 / 3
 }
 
 // plan returns the half-open pointer range [i, j) to merge, or ok=false.
+//
+// Rule (suffix ratio, replaces the size tier rule, see D15): scanning from the
+// newest pointer, find the rightmost i such that at least MinMerge pointers
+// start at i and size(i) < ratio * (sum of the sizes after i); merge [i, n).
+// After Compact returns, every pointer with MinMerge or more pointers behind
+// it holds at least ratio times its tail, so the tail sum grows by 1+ratio per
+// pointer going left and the index holds at most MinMerge + log_{1+ratio}(total
+// bytes / smallest push) pointers whatever the push size distribution. The
+// merge rewrites the tail plus one pointer smaller than ratio times the tail,
+// so each byte is rewritten O(log n) times. Any contiguous range is a valid
+// merge (see the safety argument above), so the rule is free to pick one.
 func (c *Compactor) plan(ptrs []index.Pointer) (i, j int, ok bool) {
-	n := len(ptrs)
-	if n < c.minMerge() {
-		return 0, 0, false
+	n, m := len(ptrs), c.minMerge()
+	var tail int64
+	for k := n - 1; k >= 0; k-- {
+		if n-k >= m && float64(ptrs[k].Size) < c.ratio()*float64(tail) {
+			return k, n, true
+		}
+		tail += ptrs[k].Size
 	}
-	t := c.tier(ptrs[n-1].Size)
-	i = n - 1
-	for i > 0 && c.tier(ptrs[i-1].Size) == t {
-		i--
-	}
-	if n-i < c.minMerge() {
-		return 0, 0, false
-	}
-	return i, n, true
+	return 0, 0, false
 }
 
 // Compact merges until the geometric invariant holds. It is safe to run
