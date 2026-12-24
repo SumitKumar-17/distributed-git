@@ -44,8 +44,8 @@ export function LiveDashboard() {
   const healthy = nodes.filter((n) => n.reachable !== false && !n.disabled && (n.healthy ?? reg.get(n.name)?.healthy ?? true)).length;
   const sumSeq = repos.reduce((a, r) => a + r.last_seq, 0);
   const ptrs = repos.reduce((a, r) => a + (r.entries ?? 0), 0);
-  const lags = repos.flatMap((r) => r.replicas ?? []);
-  const maxLag = lags.reduce((a, r) => Math.max(a, r.lag_seq), 0);
+  const lags = repos.flatMap((r) => (r.replicas ?? []).filter((p) => p.held !== false));
+  const maxLag = lags.reduce((a, r) => Math.max(a, r.lag_seq ?? 0), 0);
   const maxLagNs = nodes.reduce((a, n) => Math.max(a, n.stats?.lag_max_ns ?? 0), 0);
   const comp = nodes.reduce((a, n) => a + (n.stats?.compactions ?? 0), 0);
   const compErr = nodes.reduce((a, n) => a + (n.stats?.compaction_errors ?? 0), 0);
@@ -118,12 +118,12 @@ export function LiveDashboard() {
                   <td className="n">{r.refs ?? "n/a"}</td>
                   <td>
                     <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                      {(r.replicas ?? []).map((p) => (
-                        <span key={p.node} className={`pill ${p.lag_seq === 0 ? "ok" : p.lag_seq < 3 ? "warn" : "fault"}`} title={`lag ${p.lag_seq} entries`}>
+                      {(r.replicas ?? []).filter((p) => p.held !== false).map((p) => (
+                        <span key={p.node} className={`pill ${(p.lag_seq ?? 0) === 0 ? "ok" : (p.lag_seq ?? 0) < 3 ? "warn" : "fault"}`} title={`lag ${p.lag_seq ?? 0} entries`}>
                           {p.node}: {p.applied_seq}{p.lag_seq ? ` (-${p.lag_seq})` : ""}
                         </span>
                       ))}
-                      {(r.replicas ?? []).length === 0 && <span style={{ color: "var(--ink-3)" }}>none reported</span>}
+                      {(r.replicas ?? []).filter((p) => p.held !== false).length === 0 && <span style={{ color: "var(--ink-3)" }}>none reported</span>}
                     </div>
                   </td>
                   <td><Link href={`/wal?repo=${encodeURIComponent(r.repo)}`}>WAL</Link></td>

@@ -17,15 +17,18 @@ Status legend: [ ] not started, [~] partial, [x] done and tested.
 - [x] M12 Research website (dashboard/)
 - [x] M13 Blog posts in docs/blog/
 
-## Known gaps and open findings (from the final agent reports)
+## Status after the second session (2026-12-25)
 
-Unresolved, to be triaged next:
+Fixed and covered by tests: chaos findings 1 and 2 (repair on the 304 path, atomic rebuild swaps, leases, retryable prepare failures), the Collect race (write-once attempt keys, publish deadline, minimum retention, staged-object check before the CAS), compaction index growth (suffix ratio rule with a 1 byte floor so ref-only pushes merge), token authentication and gateway limits, hostile ref name and SHA validation, multi-ref ack and same-ref serialization, repo-name nesting rules.
 
-1. **Empty reads after local disk faults (chaos finding 1).** With wipe, evict or scrub in the fault mix, a node can answer a read with all refs absent after acknowledged pushes. `node.Fresh` trusts the index 304 and `Repo.Refs` returns no refs without an error when the local repo is half removed. Fix direction: treat a missing or empty repo whose applied state claims a nonzero sequence as damaged and rebuild before serving. See `docs/chaos-testing.md`.
-2. **Pushes rejected with the correct old value under the full fault mix (chaos finding 2).** "ref changed or is locked" at ref-transaction prepare while the index held the pusher's old value. Cause not pinned; probably related to 1 (local repo state under concurrent wipe or rebuild).
-3. **Compaction tier rule growth (simulator observation).** The simulator's re-implementation of the tier rule left the index growing about linearly when pack sizes vary; the D15 `size(prev) < 2 * size(next)` rule stayed under 10 pointers. Not yet confirmed against `internal/compaction`.
-4. **Benchmarks are contended exploratory runs** (load 10 to 14 on 4 cores). The group commit ablation and a meaningful replica scaling run did not complete. Group commit evidence so far is the unit test in `internal/refs`.
-5. **Not verified against live nodes:** the website's kill, wipe and rebuild actions.
-6. **Paper:** evaluation tables are TODO; link formal and chaos docs.
-7. **Probable `Collect` race (formal model, unconfirmed).** `Collect` deletes an entry it judged expired by key with no condition; if a client re-uploads the same deterministic entry id and pack after the scan listed it, the delete can remove the fresh objects and the client's CAS then publishes a pointer to a missing entry. The model trace is described in `docs/formal-verification.md`; the weak-spot configurations were never run. Mitigation direction: enforce a minimum retention, and re-check the index and entry age immediately before delete.
-8. Pushes buffer in memory; gateway has no push limit; HEAD fixed to `refs/heads/main`; no authentication; reads fail closed during a store outage; retention of `Collect` not enforced.
+Verified at the end of the session on a quiet machine: `go build ./...`, `go vet ./...`, `go test ./internal/... ./formal/... ./simulation/... ./tests/integration ./tests/security ./tests/fault-injection ./tests/concurrency` (smoke profile). `tests/compat` was not re-run on the final tree.
+
+## Open items (see docs/HANDOFF.md)
+
+1. **Long chaos profile is NOT clean.** Seed 1013 failed in an earlier run and seed 1009 failed in the last (interrupted) run on the final tree: `DGIT_CHAOS_SEED=1009 DGIT_CHAOS_LONG=1 go test -p 2 ./tests/concurrency -run TestChaosNemesis -count=1 -v`. Not triaged. Smoke profile is green.
+2. **Clean benchmarks not run.** Existing results are contended and exploratory and predate the compaction rule, staged-object verification (1 to 2 extra LISTs per push) and leases. Use `make bench-clean` on an idle machine; paper results tables are TODO until then.
+3. **Review findings not yet verified fixed:** reviewer items 4 (swap waits on leases, partly addressed in 0aefee2), 5 (reads should hold a lease: check internal/node/http.go uses Acquire), 8 (reads of unknown repos create local state), 9 (bad first push to an empty repo loops as retryable), 10 and 11 (lock handling). Re-check each against the code.
+4. Clock skew can still defeat the staged-object check in a short window; a server-side time source in the storage layer would close it.
+5. `tests/fault-injection/results/latest.json` predates the latest fixes; rerun with `DGIT_FAULT_REPORT=1`.
+6. Simulator: a single sequential compactor falls behind at about 100 pushes per second in the model; unmeasured on the real compactor.
+7. No TLS, no token revocation without restart, HEAD fixed to `refs/heads/main`, push memory proportional to size, stale-read mode (D8) not implemented, website `denied` screen and reduced motion not verified live.

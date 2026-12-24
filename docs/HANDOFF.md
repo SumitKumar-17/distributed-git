@@ -32,3 +32,13 @@ mkdir -p formal/tools && curl -L -o formal/tools/tla2tools.jar https://github.co
 - Fault scenarios and recovery times: `tests/fault-injection/results/latest.json`.
 - What the article says versus what we designed: `docs/research-notes.md` (section 9 has figure and chart readings), `docs/design-decisions.md`.
 - Guarantees and limitations: `docs/guarantees.md`. Open findings: `docs/implementation-roadmap.md`.
+
+## Update (2026-12-25, end of second session)
+
+The next steps list above is partly done: items 1 to 4 and most of 7 landed (see `docs/implementation-roadmap.md`, "Status after the second session"). What remains, in order:
+
+1. Triage the failing long chaos seeds (1009 and 1013).
+2. Re-verify the adversarial review items listed in the roadmap (several were being fixed when the session was cut short).
+3. Clean benchmark run (`make bench-clean WAIT=1`), then fill the TODO tables in `docs/paper/halyard.md` from the result JSON only.
+4. Rerun fault injection with `DGIT_FAULT_REPORT=1` and `tests/compat`.
+5. Website: verify the denied screen and reduced motion; filter on the coordinator's new `held` flag (already patched, type-checked).

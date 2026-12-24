@@ -50,7 +50,11 @@ export interface NodeStatus {
 export interface ReplicaProgress {
   node: string;
   applied_seq: number;
-  lag_seq: number;
+  lag_seq: number | null;
+  /** false when the node holds no local copy of the repository (coordinator lists every node) */
+  held?: boolean;
+  reachable?: boolean;
+  healthy?: boolean;
 }
 
 export interface RepoOverview {

@@ -70,7 +70,7 @@ export function FailureSim() {
   // One row per repository and node. The coordinator lists only nodes that hold a copy, so a wiped node would
   // otherwise vanish from the table; show it explicitly as having no local copy.
   const matrix = repos.flatMap((r) => nodes.map((n) => {
-    const p = (r.replicas ?? []).find((x) => x.node === n.name);
+    const p = (r.replicas ?? []).find((x) => x.node === n.name && x.held !== false);
     return { repo: r.repo, last: r.last_seq, node: n.name, applied: p ? p.applied_seq : null, lag: p ? p.lag_seq : null };
   }));
   matrix.sort((a, b) => Number(a.applied === null) - Number(b.applied === null));

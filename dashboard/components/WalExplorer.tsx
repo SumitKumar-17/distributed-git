@@ -9,7 +9,7 @@ import { backendGate } from "./BackendState";
 
 const sizeOf = (e: IndexEntry) => e.size ?? e.pack?.size;
 
-function Staircase({ idx, replicas, sel, onSel }: { idx: RepoIndex; replicas: { node: string; applied_seq: number; lag_seq: number }[]; sel: number | null; onSel: (seq: number | null) => void }) {
+function Staircase({ idx, replicas, sel, onSel }: { idx: RepoIndex; replicas: { node: string; applied_seq: number; lag_seq: number | null }[]; sel: number | null; onSel: (seq: number | null) => void }) {
   const entries = [...(idx.entries ?? [])].sort((a, b) => a.seq - b.seq);
   const W = 960;
   const L = 56;
@@ -89,7 +89,7 @@ export function WalExplorer() {
   const nodes = (ov.data?.nodes ?? []).map(flattenNode);
   const url = repo ? `/api/index?repo=${encodeURIComponent(repo)}${nodeSel ? `&node=${encodeURIComponent(nodeSel)}` : ""}` : null;
   const ix = usePoll<RepoIndex>(url, 3000, ov.status === "online");
-  const replicas = useMemo(() => repos.find((r) => r.repo === repo)?.replicas ?? [], [repos, repo]);
+  const replicas = useMemo(() => (repos.find((r) => r.repo === repo)?.replicas ?? []).filter((x) => x.held !== false), [repos, repo]);
 
   const gate = backendGate(ov);
   if (gate) return gate;
