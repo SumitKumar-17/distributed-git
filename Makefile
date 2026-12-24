@@ -36,10 +36,22 @@ bench-scaling-quick:
 bench-charts:
 	$(BENCH) -charts-from $(RESULT)
 
-.PHONY: bench-groupcommit bench-groupcommit-quick
+.PHONY: bench-groupcommit bench-groupcommit-quick bench-clean bench-clean-full bench-validate
 
 bench-groupcommit:
 	$(BENCH) -experiment groupcommit -profile full
 
 bench-groupcommit-quick:
 	$(BENCH) -experiment groupcommit -profile quick
+
+# Clean run on an idle machine: refuses to start above load 2, waits up to 20 minutes
+# with WAIT=1, runs quick matrix, scaling and group commit ablation, validates each result.
+bench-clean:
+	benchmarks/run_clean.sh $(if $(WAIT),--wait)
+
+bench-clean-full:
+	benchmarks/run_clean.sh --full $(if $(WAIT),--wait)
+
+# Validate a result file: make bench-validate RESULT=benchmarks/results/<file>.json
+bench-validate:
+	$(BENCH) -validate $(RESULT)
