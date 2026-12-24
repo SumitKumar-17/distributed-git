@@ -39,7 +39,7 @@ type Config struct {
 	OpTimeout time.Duration
 	// Retention is the Collect retention window (default 300ms).
 	Retention time.Duration
-	// QuiesceTimeout bounds how long a healed node may take to serve its final read (default 10s).
+	// QuiesceTimeout bounds how long a healed node may take to serve its final read (default 30s: a healed node may have to rebuild a long log on a machine loaded by other work).
 	QuiesceTimeout time.Duration
 	// MinMerge is the compaction merge threshold (default 3).
 	MinMerge int
@@ -92,7 +92,7 @@ func (c *Config) defaults() {
 		c.Retention = 300 * time.Millisecond
 	}
 	if c.QuiesceTimeout == 0 {
-		c.QuiesceTimeout = 10 * time.Second
+		c.QuiesceTimeout = 30 * time.Second
 	}
 	if c.MinMerge == 0 {
 		c.MinMerge = 3

@@ -40,6 +40,10 @@ type Config struct {
 	// PushLockWait bounds how long a push waits for an earlier push to the
 	// same ref on this node (default 30s).
 	PushLockWait time.Duration
+	// NoVerifyStaged disables the pre-CAS existence check of staged objects
+	// (refs.Manager.NoVerifyStaged). Only the chaos mutation tests set it, to
+	// plant a lost write bug the check would otherwise defend against.
+	NoVerifyStaged bool
 }
 
 type Node struct {
@@ -125,7 +129,7 @@ func New(cfg Config) (*Node, error) {
 	n := &Node{Cfg: cfg, log: log}
 	n.Replica = materializer.New(cfg.Store, cfg.DataDir, log)
 	n.Lat = Latency{Push: metrics.NewHistogram(nil), Sync: metrics.NewHistogram(nil), Stage: metrics.NewHistogram(nil), Publish: metrics.NewHistogram(nil)}
-	n.Refs = &refs.Manager{Store: cfg.Store, Node: cfg.Name, Index: cfg.Index, OnStage: n.Lat.Stage.Observe, OnPublish: n.Lat.Publish.Observe}
+	n.Refs = &refs.Manager{Store: cfg.Store, Node: cfg.Name, Index: cfg.Index, NoVerifyStaged: cfg.NoVerifyStaged, OnStage: n.Lat.Stage.Observe, OnPublish: n.Lat.Publish.Observe}
 	return n, nil
 }
 

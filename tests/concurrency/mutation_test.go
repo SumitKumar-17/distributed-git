@@ -52,7 +52,7 @@ var mutants = []mutant{
 		name: "LostWALWrites",
 		cfg: func(seed int64) chaos.Config {
 			return chaos.Config{Seed: seed, Workers: 3, OpsPerWorker: 6, OpTimeout: 150 * time.Millisecond, QuiesceTimeout: time.Second,
-				Cluster: chaos.ClusterConfig{Nodes: 2, StoreWrap: func(s storage.Store) storage.Store {
+				Cluster: chaos.ClusterConfig{Nodes: 2, NoVerifyStaged: true, StoreWrap: func(s storage.Store) storage.Store {
 					return &chaos.DropPuts{Store: s, KeyContains: "/wal/", Every: 3}
 				}}}
 		},

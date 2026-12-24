@@ -23,6 +23,11 @@ type ClusterConfig struct {
 	// ScrubEveryTicks runs a scrub every N anti-entropy ticks.
 	ScrubEveryTicks int
 	Index           index.Options
+	// NoVerifyStaged turns off the nodes' pre-CAS check that staged objects
+	// exist. Mutation tests need it: with the check on, a store that loses
+	// acknowledged WAL writes is detected and defended against, so it is no
+	// longer a bug the checker must find.
+	NoVerifyStaged bool
 	// StoreWrap, if set, wraps the shared memory store below the fault
 	// injector (used to plant bugs for mutation tests).
 	StoreWrap func(storage.Store) storage.Store
@@ -93,7 +98,7 @@ func (c *Cluster) store(name string) storage.Store {
 
 func (c *Cluster) start(s *Slot) {
 	n, err := node.New(node.Config{Name: s.Name, Store: c.store(s.Name), DataDir: s.Dir, Log: testkit.Quiet,
-		ScrubEveryTicks: c.cfg.ScrubEveryTicks, Index: c.cfg.Index})
+		ScrubEveryTicks: c.cfg.ScrubEveryTicks, Index: c.cfg.Index, NoVerifyStaged: c.cfg.NoVerifyStaged})
 	if err != nil {
 		c.tb.Fatal(err)
 	}
