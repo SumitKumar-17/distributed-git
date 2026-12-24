@@ -5,6 +5,7 @@ package security
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -365,8 +366,42 @@ func TestCoordinatorGating(t *testing.T) {
 	if hb("") != 401 || hb(tokWrite) != 403 || hb(tokAdmin) != 200 {
 		t.Fatal("heartbeat must need the admin role")
 	}
-	if got, _, _ := do(t, "GET", cs.URL+"/api/nodes", ""); got != 200 {
-		t.Errorf("node list: %d", got)
+	// Node, peer and placement lists leak internal addresses: admin only.
+	for _, p := range []string{"/api/nodes", "/api/peers", "/api/placement?repo=x"} {
+		if got, _, _ := do(t, "GET", cs.URL+p, ""); got != 401 {
+			t.Errorf("%s anonymous: %d", p, got)
+		}
+		if got, _, _ := do(t, "GET", cs.URL+p, tokWrite); got != 403 {
+			t.Errorf("%s write token: %d", p, got)
+		}
+		if got, _, _ := do(t, "GET", cs.URL+p, tokAdmin); got != 200 {
+			t.Errorf("%s admin token: %d", p, got)
+		}
+	}
+	// A registry-poll with the service token keeps the gateway working.
+	t.Setenv(auth.EnvServiceToken, tokAdmin)
+	src := &gateway.CoordinatorSource{URL: cs.URL}
+	ctx, cancel := context.WithCancel(context.Background())
+	go src.Run(ctx, 50*time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(src.Healthy()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if len(src.Healthy()) == 0 {
+		t.Error("gateway node source cannot read the node list with the service token")
+	}
+	// Reserved prefixes win over a ".git/" later in the path.
+	for _, p := range []string{"/api/rebuild/n1/x.git/y", "/api/fault/x.git/kill", "/admin/repos/foo.git/index"} {
+		if got, _, _ := do(t, "POST", cs.URL+p, tokRead); got != 403 {
+			t.Errorf("%s read token: %d", p, got)
+		}
+		if got, _, _ := do(t, "POST", cs.URL+p, ""); got != 401 {
+			t.Errorf("%s anonymous: %d", p, got)
+		}
+	}
+	if code, _, hdr := do(t, "GET", cs.URL+"/api/nodes", tokAdmin); code != 200 || hdr.Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("CORS header present: %v", hdr)
 	}
 	if got, _, _ := do(t, "GET", cs.URL+"/healthz", ""); got != 200 {
 		t.Errorf("healthz: %d", got)
