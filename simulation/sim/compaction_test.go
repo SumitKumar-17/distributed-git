@@ -2,8 +2,8 @@ package sim
 
 import "testing"
 
-func TestTierMatchesInternalCompactionRule(t *testing.T) {
-	p := DefaultPolicy()
+func TestTierRuleArithmetic(t *testing.T) {
+	p := TierPolicy()
 	// bitlen(size/4096)/2: sizes below 4096 -> bitlen(0)=0 -> tier 0.
 	cases := []struct {
 		size int64
@@ -25,8 +25,8 @@ func TestTierMatchesInternalCompactionRule(t *testing.T) {
 	}
 }
 
-func TestPlan(t *testing.T) {
-	p := DefaultPolicy()
+func TestTierPlan(t *testing.T) {
+	p := TierPolicy()
 	k := int64(65536) // tier 2
 	if _, _, ok := p.Plan([]int64{k, k, k}); ok {
 		t.Fatal("3 pointers must not merge")
@@ -70,20 +70,47 @@ func TestSimulateCompaction(t *testing.T) {
 	}
 }
 
-// The tier rule only inspects the trailing run, so noisy pack sizes keep the
-// index long; the ratio rule of D15 keeps it logarithmic. This is the
-// behaviour documented in docs/simulation.md.
-func TestTierRuleStallsOnNoisySizesRatioDoesNot(t *testing.T) {
+// The superseded tier rule only inspects the trailing run, so noisy pack sizes
+// keep the index long (the real compactor confirmed this); the suffix ratio
+// rule in use keeps it logarithmic. See docs/simulation.md.
+func TestTierRuleStallsOnNoisySizesSuffixDoesNot(t *testing.T) {
 	noisy := Lognormal(49152, 0.8)
-	tier := SimulateCompaction(20000, noisy, DefaultPolicy(), 1, 3)
-	ratio := SimulateCompaction(20000, noisy, CompactionPolicy{Kind: "ratio"}, 1, 3)
+	tier := SimulateCompaction(20000, noisy, TierPolicy(), 1, 3)
+	suffix := SimulateCompaction(20000, noisy, DefaultPolicy(), 1, 3)
 	if tier.Pointers < 5000 {
 		t.Fatalf("expected the tier rule to leave a long index, got %d pointers", tier.Pointers)
 	}
-	if ratio.Pointers > 40 || ratio.MaxPointers > 60 {
-		t.Fatalf("ratio rule left %d pointers (max %d)", ratio.Pointers, ratio.MaxPointers)
+	if suffix.Pointers > 40 || suffix.MaxPointers > 60 {
+		t.Fatalf("suffix rule left %d pointers (max %d)", suffix.Pointers, suffix.MaxPointers)
 	}
-	if d := ratio.FinalBytes - ratio.BytesPushed; d > 1 || d < -1 {
-		t.Fatalf("ratio rule lost bytes")
+	if d := suffix.FinalBytes - suffix.BytesPushed; d > 1 || d < -1 {
+		t.Fatalf("suffix rule lost bytes")
+	}
+}
+
+func TestSuffixRatioInvariantHolds(t *testing.T) {
+	pol := DefaultPolicy()
+	r := NewRand(9, 1)
+	var ptrs []int64
+	for k := 0; k < 5000; k++ {
+		ptrs = append(ptrs, int64(Lognormal(8192, 1.5).Sample(r))+1)
+		for {
+			i, j, ok := pol.Plan(ptrs)
+			if !ok {
+				break
+			}
+			var s int64
+			for _, v := range ptrs[i:j] {
+				s += v
+			}
+			ptrs = append(ptrs[:i], s)
+		}
+		var tail int64
+		for q := len(ptrs) - 1; q >= 0; q-- {
+			if len(ptrs)-q >= 4 && float64(ptrs[q]) < float64(tail)/3 {
+				t.Fatalf("invariant broken at push %d", k)
+			}
+			tail += ptrs[q]
+		}
 	}
 }

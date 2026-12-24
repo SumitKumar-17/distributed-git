@@ -118,11 +118,20 @@ func TestWALPointerConservation(t *testing.T) {
 	if float64(sum2) > w.bytesPushed || float64(sum2) < float64(w.batchEntries)*65536 {
 		t.Fatalf("compaction lost or invented bytes: index %d pushed %v entries %d", sum2, w.bytesPushed, w.batchEntries)
 	}
-	// The tail-only policy can leave interleaved tiers when a merge covers
-	// more than MinMerge pointers (see docs/simulation.md), so the bound is
-	// loose: well below one pointer per push.
-	if len(w.ptrs) > w.batchEntries/3 {
-		t.Fatalf("compaction left %d pointers for %d entries", len(w.ptrs), w.batchEntries)
+	// Heavy arrivals: one sequential compactor, whose suffix merges remove
+	// about MinMerge-1 pointers per job, cannot keep up (see
+	// docs/simulation.md), so only require that it removed something.
+	if len(w.ptrs) >= w.batchEntries {
+		t.Fatalf("compaction removed nothing: %d pointers for %d entries", len(w.ptrs), w.batchEntries)
+	}
+	// Light arrivals: the suffix rule keeps the index logarithmic.
+	q := walBase()
+	q.Compaction = WALCompaction{Enabled: true, Policy: DefaultPolicy(), MergeFixedMs: 1, MergeMBps: 100, Shrink: 1}
+	q.PackBytes = Fixed(65536)
+	q.Measure = 3000
+	w = runWALState(t, q)
+	if len(w.ptrs) > 30 {
+		t.Fatalf("light load left %d pointers for %d entries", len(w.ptrs), w.batchEntries)
 	}
 }
 

@@ -4,49 +4,62 @@ import (
 	"math/bits"
 )
 
-// CompactionPolicy mirrors the merge policy of internal/compaction (size
-// tiered, merge when MinMerge adjacent pointers share the tier of the last
-// pointer). It is re-implemented here, not imported, because the real
-// functions are unexported and operate on stored packs. The parity of the
-// rules is covered by unit tests with hand computed cases.
+// CompactionPolicy models the merge policy of internal/compaction. The
+// default Kind "suffix" is the rule the real compactor uses (design decisions
+// D15 and D16). The real planner is unexported and works on stored packs, so
+// the rule is re-implemented here on plain sizes; compaction_parity_test.go
+// pins it to the real planner's published outputs.
 //
-//	tier(size)  = bitlen(size / BaseBytes) / TierBits
-//	plan(ptrs)  = let t = tier(last); walk back while tier == t; if at least
-//	              MinMerge pointers, merge that whole run into one.
+//	suffix: scan from the newest pointer; find the rightmost i such that at
+//	        least MinMerge pointers start at i and size(i) < SuffixRatio * (sum
+//	        of the sizes after i); merge [i, n) into one pointer.
 //
-// Kind "ratio" is the alternative written in design decision D15 (merge the
-// last two pointers while size(prev) < Ratio * size(last)), kept for
-// comparison: it is robust to noisy pack sizes where the tier rule is not.
+// Two superseded rules are kept only for comparison charts:
+//
+//	tier:  tier(size) = bitlen(size / BaseBytes) / TierBits; merge the trailing
+//	       run of same-tier pointers when it has at least MinMerge. This was the
+//	       first shipped rule and left the index growing linearly on noisy
+//	       pack sizes (confirmed by the real compactor).
+//	ratio: the first D15 draft: merge the last two pointers while
+//	       size(prev) < Ratio * size(last).
 type CompactionPolicy struct {
-	Kind      string  `json:"kind,omitempty"` // "tier" (default) or "ratio"
-	BaseBytes int64   `json:"base_bytes"`
-	TierBits  int     `json:"tier_bits"`
-	MinMerge  int     `json:"min_merge"`
-	Ratio     float64 `json:"ratio,omitempty"`
+	Kind        string  `json:"kind,omitempty"` // "suffix" (default), "tier" or "ratio"
+	BaseBytes   int64   `json:"base_bytes,omitempty"`
+	TierBits    int     `json:"tier_bits,omitempty"`
+	MinMerge    int     `json:"min_merge"`
+	Ratio       float64 `json:"ratio,omitempty"`
+	SuffixRatio float64 `json:"suffix_ratio"`
 }
 
 // DefaultPolicy is the policy used by internal/compaction when its fields are
-// left at their zero values.
+// left at their zero values: suffix ratio 1/3, at least 4 pointers per merge.
 func DefaultPolicy() CompactionPolicy {
-	return CompactionPolicy{BaseBytes: 4096, TierBits: 2, MinMerge: 4}
+	return CompactionPolicy{Kind: "suffix", MinMerge: 4, SuffixRatio: 1.0 / 3}
+}
+
+// TierPolicy is the superseded size tier rule (comparison only).
+func TierPolicy() CompactionPolicy {
+	return CompactionPolicy{Kind: "tier", BaseBytes: 4096, TierBits: 2, MinMerge: 4}
 }
 
 func (c CompactionPolicy) norm() CompactionPolicy {
-	d := DefaultPolicy()
 	if c.BaseBytes <= 0 {
-		c.BaseBytes = d.BaseBytes
+		c.BaseBytes = 4096
 	}
 	if c.TierBits <= 0 {
-		c.TierBits = d.TierBits
+		c.TierBits = 2
 	}
 	if c.MinMerge <= 0 {
-		c.MinMerge = d.MinMerge
+		c.MinMerge = 4
 	}
 	if c.Kind == "" {
-		c.Kind = "tier"
+		c.Kind = "suffix"
 	}
 	if c.Ratio <= 0 {
 		c.Ratio = 2
+	}
+	if c.SuffixRatio <= 0 {
+		c.SuffixRatio = 1.0 / 3
 	}
 	return c
 }
@@ -64,6 +77,16 @@ func (c CompactionPolicy) Tier(size int64) int {
 func (c CompactionPolicy) Plan(sizes []int64) (i, j int, ok bool) {
 	c = c.norm()
 	n := len(sizes)
+	if c.Kind == "suffix" {
+		var tail int64
+		for k := n - 1; k >= 0; k-- {
+			if n-k >= c.MinMerge && float64(sizes[k]) < c.SuffixRatio*float64(tail) {
+				return k, n, true
+			}
+			tail += sizes[k]
+		}
+		return 0, 0, false
+	}
 	if c.Kind == "ratio" {
 		if n >= 2 && float64(sizes[n-2]) < c.Ratio*float64(sizes[n-1]) {
 			return n - 2, n, true
