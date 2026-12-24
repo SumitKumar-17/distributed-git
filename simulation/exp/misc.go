@@ -9,31 +9,32 @@ import (
 
 func compaction(r *Runner) (*Output, error) {
 	out := newOutput()
-	tier := r.Cfg.WAL.Compaction.Policy
-	tier.Kind = "tier"
-	ratio := sim.CompactionPolicy{Kind: "ratio", Ratio: 2}
+	suffix := r.Cfg.WAL.Compaction.Policy
+	suffix.Kind = "suffix"
+	tier := sim.TierPolicy() // superseded, kept to show the failure the real compactor confirmed
 	// 1. policy alone: write amplification and index length versus pushes.
-	t1 := &Table{Name: "compaction_policy_vs_pushes", Cols: []string{"policy", "pack_model", "pushes", "final_pointers", "max_pointers", "merges", "write_amplification"}}
+	t1 := &Table{Name: "compaction_policy_vs_pushes", Cols: []string{"policy", "pack_model", "pushes", "final_pointers", "max_pointers", "merges", "write_amplification", "restore_packs", "restore_mib"}}
 	models := []struct {
 		policy string
 		pol    sim.CompactionPolicy
 		name   string
 		d      sim.Dist
 	}{
-		{"tier", tier, "identical 64 KiB", sim.Fixed(65536)},
-		{"tier", tier, "lognormal sigma 0.3", sim.Lognormal(49152, 0.3)},
-		{"tier", tier, "lognormal sigma 0.8", sim.Lognormal(49152, 0.8)},
-		{"ratio", ratio, "lognormal sigma 0.8", sim.Lognormal(49152, 0.8)},
-		{"ratio", ratio, "identical 64 KiB", sim.Fixed(65536)},
+		{"suffix", suffix, "identical 64 KiB", sim.Fixed(65536)},
+		{"suffix", suffix, "lognormal sigma 0.3", sim.Lognormal(49152, 0.3)},
+		{"suffix", suffix, "lognormal sigma 0.8", sim.Lognormal(49152, 0.8)},
+		{"suffix", suffix, "lognormal sigma 2.0", sim.Lognormal(49152, 2.0)},
+		{"tier (superseded)", tier, "identical 64 KiB", sim.Fixed(65536)},
+		{"tier (superseded)", tier, "lognormal sigma 0.8", sim.Lognormal(49152, 0.8)},
 	}
 	var wa, ptr []plot.Series
 	for i, m := range models {
-		label := fmt.Sprintf("%s rule, %s", m.policy, m.name)
-		sw := plot.Series{Name: label, Color: i, Dashed: m.policy == "ratio"}
-		sp := plot.Series{Name: label, Color: i, Dashed: m.policy == "ratio"}
+		label := fmt.Sprintf("%s, %s", m.policy, m.name)
+		sw := plot.Series{Name: label, Color: i, Dashed: m.policy != "suffix"}
+		sp := plot.Series{Name: label, Color: i, Dashed: m.policy != "suffix"}
 		for _, n := range r.Cfg.Sweeps.CompactPushes {
 			st := sim.SimulateCompaction(n, m.d, m.pol, r.Cfg.WAL.Compaction.Shrink, r.Cfg.Seed)
-			t1.Add(m.policy, m.name, n, st.Pointers, st.MaxPointers, st.Merges, st.WriteAmp)
+			t1.Add(m.policy, m.name, n, st.Pointers, st.MaxPointers, st.Merges, st.WriteAmp, st.Pointers, st.FinalBytes/(1<<20))
 			sw.X, sw.Y = append(sw.X, float64(n)), append(sw.Y, st.WriteAmp)
 			sp.X, sp.Y = append(sp.X, float64(n)), append(sp.Y, float64(st.MaxPointers))
 		}
@@ -44,13 +45,13 @@ func compaction(r *Runner) (*Output, error) {
 		none.X, none.Y = append(none.X, float64(n)), append(none.Y, float64(n))
 	}
 	ptr = append(ptr, none)
-	cap1 := fmt.Sprintf("Tier rule = internal/compaction: tier = bitlen(size/%d)/%d, merge the trailing run of same-tier pointers when it has at least %d. Ratio rule = design note D15: merge the last two pointers while the earlier is smaller than 2x the later. Compaction runs to a fixpoint after every push, no time dimension; a merged pack is the sum of its inputs (no deduplication, shrink %.2f). Pack size median 48 KiB (lognormal) or 64 KiB (identical). Seed %d.", tier.BaseBytes, tier.TierBits, tier.MinMerge, r.Cfg.WAL.Compaction.Shrink, r.Cfg.Seed)
+	cap1 := fmt.Sprintf("Suffix ratio rule = internal/compaction (D15): merge from the rightmost pointer that has at least %d pointers behind it and is smaller than %.3g of everything after it. Tier rule = the superseded first rule (bitlen(size/%d)/%d tiers, trailing same-tier run of %d), shown dashed. Compaction runs to a fixpoint after every push, no time dimension; a merged pack is the sum of its inputs (shrink %.2f). Pack size median 48 KiB (lognormal) or 64 KiB (identical). Seed %d.", suffix.MinMerge, suffix.SuffixRatio, tier.BaseBytes, tier.TierBits, tier.MinMerge, r.Cfg.WAL.Compaction.Shrink, r.Cfg.Seed)
 	out.Charts["compaction_write_amplification"] = plot.Chart{
 		Title: "SIMULATION: compaction write amplification", XLabel: "pushes since the start of the log", YLabel: "bytes merged per byte pushed",
 		LogX: true, Series: wa, Caption: cap1,
 	}.SVG()
 	out.Charts["compaction_index_pointers"] = plot.Chart{
-		Title: "SIMULATION: index length under two compaction rules", XLabel: "pushes since the start of the log", YLabel: "maximum pointers in the index",
+		Title: "SIMULATION: index length, suffix ratio rule versus superseded tier rule", XLabel: "pushes since the start of the log", YLabel: "maximum pointers in the index",
 		LogX: true, LogY: true, Series: ptr, Caption: cap1,
 	}.SVG()
 
@@ -61,9 +62,10 @@ func compaction(r *Runner) (*Output, error) {
 		pol  sim.CompactionPolicy
 		d    sim.Dist
 	}{
-		{"tier rule, identical 64 KiB", tier, sim.Fixed(65536)},
-		{"tier rule, identical 512 KiB", tier, sim.Fixed(512 * 1024)},
-		{"ratio rule, lognormal 64 KiB sigma 0.8", ratio, sim.Lognormal(65536, 0.8)},
+		{"suffix rule, identical 64 KiB", suffix, sim.Fixed(65536)},
+		{"suffix rule, identical 512 KiB", suffix, sim.Fixed(512 * 1024)},
+		{"suffix rule, lognormal 64 KiB sigma 0.8", suffix, sim.Lognormal(65536, 0.8)},
+		{"tier rule (superseded), lognormal 64 KiB sigma 0.8", tier, sim.Lognormal(65536, 0.8)},
 	}
 	var cs []plot.Series
 	for i, c := range cases {

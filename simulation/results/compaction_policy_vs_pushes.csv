@@ -1,36 +1,43 @@
-policy,pack_model,pushes,final_pointers,max_pointers,merges,write_amplification
-tier,identical 64 KiB,16,1,6,5,2
-tier,identical 64 KiB,64,1,9,21,3
-tier,identical 64 KiB,256,1,12,85,4
-tier,identical 64 KiB,1024,1,15,341,5
-tier,identical 64 KiB,4096,1,18,1365,6
-tier,identical 64 KiB,16384,1,21,5461,7
-tier,identical 64 KiB,65536,1,24,21845,8
-tier,lognormal sigma 0.3,16,13,13,1,0.309561
-tier,lognormal sigma 0.3,64,34,34,10,0.691387
-tier,lognormal sigma 0.3,256,94,94,54,1.17431
-tier,lognormal sigma 0.3,1024,370,370,218,1.18781
-tier,lognormal sigma 0.3,4096,1411,1411,895,1.22881
-tier,lognormal sigma 0.3,16384,5371,5371,3671,1.27461
-tier,lognormal sigma 0.3,65536,21637,21640,14633,1.2699
-tier,lognormal sigma 0.8,16,13,13,1,0.22011
-tier,lognormal sigma 0.8,64,49,49,5,0.337738
-tier,lognormal sigma 0.8,256,199,199,19,0.359597
-tier,lognormal sigma 0.8,1024,850,850,58,0.220477
-tier,lognormal sigma 0.8,4096,3376,3376,240,0.237513
-tier,lognormal sigma 0.8,16384,13330,13332,1018,0.241495
-tier,lognormal sigma 0.8,65536,53260,53260,4092,0.246615
-ratio,lognormal sigma 0.8,16,1,4,15,3.617
-ratio,lognormal sigma 0.8,64,2,5,62,5.90302
-ratio,lognormal sigma 0.8,256,6,6,250,6.68921
-ratio,lognormal sigma 0.8,1024,3,8,1021,9.12958
-ratio,lognormal sigma 0.8,4096,5,10,4091,11.6758
-ratio,lognormal sigma 0.8,16384,5,11,16379,13.6406
-ratio,lognormal sigma 0.8,65536,10,13,65526,14.6911
-ratio,identical 64 KiB,16,1,4,15,4
-ratio,identical 64 KiB,64,1,6,63,6
-ratio,identical 64 KiB,256,1,8,255,8
-ratio,identical 64 KiB,1024,1,10,1023,10
-ratio,identical 64 KiB,4096,1,12,4095,12
-ratio,identical 64 KiB,16384,1,14,16383,14
-ratio,identical 64 KiB,65536,1,16,65535,16
+policy,pack_model,pushes,final_pointers,max_pointers,merges,write_amplification,restore_packs,restore_mib
+suffix,identical 64 KiB,16,4,6,3,0.9375,4,1
+suffix,identical 64 KiB,64,4,9,15,1.92188,4,4
+suffix,identical 64 KiB,256,4,12,63,2.91797,4,16
+suffix,identical 64 KiB,1024,4,15,255,3.91699,4,64
+suffix,identical 64 KiB,4096,4,18,1023,4.91675,4,256
+suffix,identical 64 KiB,16384,4,21,4095,5.91669,4,1024
+suffix,identical 64 KiB,65536,4,24,16383,6.91667,4,4096
+suffix,lognormal sigma 0.3,16,4,5,4,1.20946,4,0.720099
+suffix,lognormal sigma 0.3,64,4,8,17,2.04794,4,3.08602
+suffix,lognormal sigma 0.3,256,7,10,73,3.24309,7,12.512
+suffix,lognormal sigma 0.3,1024,9,13,294,4.13476,9,50.1233
+suffix,lognormal sigma 0.3,4096,12,16,1202,5.01629,12,200.338
+suffix,lognormal sigma 0.3,16384,12,20,4804,6.17671,12,803.539
+suffix,lognormal sigma 0.3,65536,14,22,19173,7.15255,14,3217.49
+suffix,lognormal sigma 0.8,16,4,5,4,1.06143,4,0.993095
+suffix,lognormal sigma 0.8,64,9,9,18,1.87392,9,4.02956
+suffix,lognormal sigma 0.8,256,7,12,76,3.40461,7,16.3042
+suffix,lognormal sigma 0.8,1024,6,13,306,3.96104,6,67.0702
+suffix,lognormal sigma 0.8,4096,15,17,1217,4.95344,15,263.663
+suffix,lognormal sigma 0.8,16384,11,20,4875,6.24375,11,1057
+suffix,lognormal sigma 0.8,65536,9,24,19531,7.61413,9,4244.68
+suffix,lognormal sigma 2.0,16,4,5,4,1.00513,4,7.3389
+suffix,lognormal sigma 2.0,64,7,10,17,1.93588,7,18.0256
+suffix,lognormal sigma 2.0,256,5,14,76,3.82271,5,66.9345
+suffix,lognormal sigma 2.0,1024,7,16,317,3.82964,7,380.215
+suffix,lognormal sigma 2.0,4096,10,16,1283,5.14522,10,1390.49
+suffix,lognormal sigma 2.0,16384,6,21,5141,6.27008,6,5560.68
+suffix,lognormal sigma 2.0,65536,10,25,20523,7.04136,10,23278.1
+tier (superseded),identical 64 KiB,16,1,6,5,2,1,1
+tier (superseded),identical 64 KiB,64,1,9,21,3,1,4
+tier (superseded),identical 64 KiB,256,1,12,85,4,1,16
+tier (superseded),identical 64 KiB,1024,1,15,341,5,1,64
+tier (superseded),identical 64 KiB,4096,1,18,1365,6,1,256
+tier (superseded),identical 64 KiB,16384,1,21,5461,7,1,1024
+tier (superseded),identical 64 KiB,65536,1,24,21845,8,1,4096
+tier (superseded),lognormal sigma 0.8,16,13,13,1,0.22011,13,0.993095
+tier (superseded),lognormal sigma 0.8,64,49,49,5,0.337738,49,4.02956
+tier (superseded),lognormal sigma 0.8,256,199,199,19,0.359597,199,16.3042
+tier (superseded),lognormal sigma 0.8,1024,850,850,58,0.220477,850,67.0702
+tier (superseded),lognormal sigma 0.8,4096,3376,3376,240,0.237513,3376,263.663
+tier (superseded),lognormal sigma 0.8,16384,13330,13332,1018,0.241495,13330,1057
+tier (superseded),lognormal sigma 0.8,65536,53260,53260,4092,0.246615,53260,4244.68
