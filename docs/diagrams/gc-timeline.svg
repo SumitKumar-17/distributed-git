@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="t d">
+<title id="t">Garbage collection timeline: write-once attempt keys, publish deadline, minimum retention</title><desc id="d">A time axis from staging at t0. Publication is allowed until t0 plus MaxStageAge (5 minutes) and refused after that with ErrStageExpired. Collect may delete an unreferenced object only when it is older than the retention, which is at least MinRetention (15 minutes, 3 times MaxStageAge). The margin between 5 and 15 minutes absorbs CAS latency and clock skew. A retry after the deadline stages new keys, so the delete of the old attempt cannot hit it.</desc>
+<style>
+  .bg{fill:#fbfaf7}
+  .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
+  .store{fill:#dcebfa;stroke:#1f5fbf;stroke-width:1.5}
+  .good{fill:#dff3e4;stroke:#237a40;stroke-width:1.5}
+  .bad{fill:#fbe0df;stroke:#b3261e;stroke-width:1.5}
+  .warn{fill:#fff1d6;stroke:#9a6700;stroke-width:1.5}
+  .hint{fill:#ffffff;stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4}
+  .t{font:600 14px system-ui,sans-serif;fill:#1c2530}
+  .s{font:12.5px system-ui,sans-serif;fill:#44525f}
+  .m{font:12px ui-monospace,Menlo,monospace;fill:#1c2530}
+  .h{font:700 18px system-ui,sans-serif;fill:#1c2530}
+  .ln{stroke:#3b4a5a;stroke-width:1.5;fill:none}
+  .life{stroke:#8a97a4;stroke-width:1.2;stroke-dasharray:3 4;fill:none}
+  .dash{stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4;fill:none}
+  .redln{stroke:#b3261e;stroke-width:1.8;fill:none}
+  .grnln{stroke:#237a40;stroke-width:1.8;fill:none}
+  .ah{fill:#3b4a5a} .ahr{fill:#b3261e} .ahg{fill:#237a40} .ahp{fill:#6b5aa8}
+  @media (prefers-color-scheme: dark){
+    .bg{fill:#14181d}
+    .box{fill:#1e252d;stroke:#9fb0c1}
+    .store{fill:#17304d;stroke:#6aa6f0}
+    .good{fill:#163524;stroke:#5fc283}
+    .bad{fill:#432120;stroke:#f0807a}
+    .warn{fill:#3d2f10;stroke:#e0b14a}
+    .hint{fill:#1e252d;stroke:#a897e6}
+    .t,.m,.h{fill:#e8edf2} .s{fill:#a9b7c4}
+    .ln{stroke:#9fb0c1} .life{stroke:#6f7d8a} .dash{stroke:#a897e6}
+    .redln{stroke:#f0807a} .grnln{stroke:#5fc283}
+    .ah{fill:#9fb0c1} .ahr{fill:#f0807a} .ahg{fill:#5fc283} .ahp{fill:#a897e6}
+  }
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahr"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
+  <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="640" rx="10"/>
+<text class="h" x="24" y="34" text-anchor="start">Write-once attempt keys, publish deadline, minimum retention (D16)</text>
+<text class="s" x="24" y="58" text-anchor="start">The three rules close the Collect race: an object Collect may delete can no longer be published, and a retry never rewrites a key.</text>
+<line class="ln" x1="70" y1="350" x2="900" y2="350" marker-end="url(#a)"/>
+<line class="ln" x1="70.0" y1="345" x2="70.0" y2="355"/>
+<text class="s" x="70.0" y="372" text-anchor="middle">t0</text>
+<line class="ln" x1="277.5" y1="345" x2="277.5" y2="355"/>
+<text class="s" x="277.5" y="372" text-anchor="middle">t0 + 5 min</text>
+<line class="ln" x1="485.0" y1="345" x2="485.0" y2="355"/>
+<text class="s" x="485.0" y="372" text-anchor="middle">t0 + 10 min</text>
+<line class="ln" x1="692.5" y1="345" x2="692.5" y2="355"/>
+<text class="s" x="692.5" y="372" text-anchor="middle">t0 + 15 min</text>
+<line class="ln" x1="900.0" y1="345" x2="900.0" y2="355"/>
+<text class="s" x="900.0" y="372" text-anchor="middle">t0 + 20 min</text>
+<text class="t" x="24" y="100" text-anchor="start">Attempt 1 (stalled client)</text>
+<text class="s" x="24" y="118" text-anchor="start">keys carry stamp t0 and a nonce</text>
+<rect class="good" x="70.0" y="130" width="207.5" height="34" rx="6"/>
+<text class="s" x="173.75" y="152" text-anchor="middle">may publish</text>
+<rect class="bad" x="277.5" y="130" width="415.0" height="34" rx="6"/>
+<text class="s" x="485.0" y="152" text-anchor="middle">ErrStageExpired; objects retained</text>
+<rect class="warn" x="692.5" y="130" width="207.5" height="34" rx="6"/>
+<text class="s" x="796.25" y="152" text-anchor="middle">Collect may delete</text>
+<line class="redln" x1="277.5" y1="120" x2="277.5" y2="350"/>
+<text class="t" x="283.5" y="196" text-anchor="start">MaxStageAge = 5 min (publish deadline)</text>
+<line class="dash" x1="692.5" y1="120" x2="692.5" y2="350"/>
+<text class="t" x="686.5" y="216" text-anchor="end">MinRetention = 15 min (3 x MaxStageAge)</text>
+<text class="s" x="686.5" y="234" text-anchor="end">earliest Collect deletion</text>
+<line class="grnln" x1="277.5" y1="258" x2="692.5" y2="258" marker-end="url(#ag)"/>
+<text class="s" x="485.0" y="276" text-anchor="middle">margin: CAS round trip + clock skew between clients and collector</text>
+<text class="t" x="24" y="296" text-anchor="start">Attempt 2 (retry, same push id)</text>
+<rect class="good" x="319.0" y="304" width="581.0" height="22" rx="6"/>
+<text class="s" x="609.5" y="320" text-anchor="middle">fresh keys, stamp t0 + 6 min: nothing Collect has judged can name them</text>
+<rect class="box" x="40" y="396" width="276" height="150" rx="8"/>
+<text class="t" x="54" y="422" text-anchor="start">1. Write-once keys</text>
+<text class="s" x="54" y="444" text-anchor="start">Every attempt writes keys with stamp</text>
+<text class="s" x="54" y="462" text-anchor="start">and nonce. No key is written twice, so</text>
+<text class="s" x="54" y="480" text-anchor="start">an expired verdict on a key is stable</text>
+<text class="s" x="54" y="498" text-anchor="start">and no delete races a rewrite.</text>
+<rect class="box" x="336" y="396" width="276" height="150" rx="8"/>
+<text class="t" x="350" y="422" text-anchor="start">2. Publish deadline</text>
+<text class="s" x="350" y="444" text-anchor="start">Publish refuses created_at older than</text>
+<text class="s" x="350" y="462" text-anchor="start">MaxStageAge (default 5 min) on every</text>
+<text class="s" x="350" y="480" text-anchor="start">CAS attempt: ErrStageExpired, restage</text>
+<text class="s" x="350" y="498" text-anchor="start">as a new attempt.</text>
+<rect class="box" x="632" y="396" width="276" height="150" rx="8"/>
+<text class="t" x="646" y="422" text-anchor="start">3. Minimum retention</text>
+<text class="s" x="646" y="444" text-anchor="start">Collect refuses retention below</text>
+<text class="s" x="646" y="462" text-anchor="start">MinRetention (15 min):</text>
+<text class="s" x="646" y="480" text-anchor="start">ErrRetentionTooShort. Orphan packs go</text>
+<text class="s" x="646" y="498" text-anchor="start">by their own key stamp.</text>
+<text class="s" x="24" y="606" text-anchor="start">Model weak spots (docs/formal-verification.md): attempt keys without the deadline fail in 7 steps, the deadline without attempt keys in 11,</text>
+<text class="s" x="24" y="624" text-anchor="start">and no retention margin (NoDangling) in 7. Assumption not proved by the model: bounded clock skew and CAS latency within the margin.</text>
+</svg>

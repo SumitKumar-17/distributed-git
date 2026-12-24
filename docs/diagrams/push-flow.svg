@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" role="img" aria-labelledby="t d">
-<title id="t">Push: stage invisibly, then publish with one CAS</title><desc id="d">Sequence of a push using the article&#x27;s step vocabulary where Halyard implements it: PUSH, UPLOAD, GET, PUT. LOCK and REF TXN are shown dashed because they are planned (D14). The node uploads the pack and WAL entry, reads the index, validates refs, then publishes with a conditional PUT on index.json.</desc>
+<title id="t">Push: stage invisibly, then publish with one CAS</title><desc id="d">Sequence of a push using the article&#x27;s step vocabulary where Halyard implements it: PUSH, UPLOAD, GET, PUT. LOCK is taken before the upload and REF TXN commits after the publish (D14, implemented). The node uploads the pack and WAL entry, reads the index, validates refs, then publishes with a conditional PUT on index.json.</desc>
 <style>
   .bg{fill:#fbfaf7}
   .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
@@ -55,11 +55,11 @@
 <line class="ln" x1="120" y1="144" x2="360" y2="144" marker-end="url(#a)"/>
 <text class="s" x="240.0" y="138" text-anchor="middle">PUSH: receive-pack, commands + pack</text>
 <path class="ln" d="M360,182 h40 v22 h-40" marker-end="url(#a)"/>
-<text class="s" x="408" y="196" text-anchor="start">local index-pack, check connectivity</text>
+<text class="s" x="408" y="196" text-anchor="start">index-pack, check connectivity, prepare ref txn (LOCK, D14)</text>
 <line class="ln" x1="360" y1="226" x2="640" y2="226" marker-end="url(#a)"/>
-<text class="s" x="500.0" y="220" text-anchor="middle">UPLOAD packs/&lt;sha&gt;.pack (content-addressed)</text>
+<text class="s" x="500.0" y="220" text-anchor="middle">UPLOAD packs/&lt;sha&gt;.&lt;stamp&gt;.pack (attempt key)</text>
 <line class="ln" x1="360" y1="264" x2="640" y2="264" marker-end="url(#a)"/>
-<text class="s" x="500.0" y="258" text-anchor="middle">UPLOAD wal/&lt;id&gt;.wal (checksummed, invisible)</text>
+<text class="s" x="500.0" y="258" text-anchor="middle">UPLOAD wal/&lt;id&gt;.&lt;stamp&gt;.wal (checksummed, invisible)</text>
 <rect class="warn" x="470" y="286" width="300" height="50" rx="8"/>
 <text class="t" x="620.0" y="306.0" text-anchor="middle">STAGED: nothing above is reachable from index.json</text>
 <text class="s" x="620.0" y="324.0" text-anchor="middle">A crash here leaves garbage, never a visible push</text>
@@ -68,14 +68,14 @@
 <path class="ln" d="M360,396 h40 v22 h-40" marker-end="url(#a)"/>
 <text class="s" x="408" y="410" text-anchor="start">CheckRefs: old values must match index.refs</text>
 <path class="ln" d="M360,440 h40 v22 h-40" marker-end="url(#a)"/>
-<text class="s" x="408" y="454" text-anchor="start">LOCK ref in local repo (planned, D14)</text>
+<text class="s" x="408" y="454" text-anchor="start">ref lock still held; abort the transaction if the CAS fails</text>
 <line class="grnln" x1="360" y1="484" x2="640" y2="484" marker-end="url(#ag)"/>
 <text class="s" x="500.0" y="478" text-anchor="middle">PUT index.json If-Match V (linearization point)</text>
 <rect class="good" x="470" y="514" width="300" height="50" rx="8"/>
 <text class="t" x="620.0" y="534.0" text-anchor="middle">PUBLISHED: pointer has seq = last_seq + 1</text>
 <text class="s" x="620.0" y="552.0" text-anchor="middle">On 412 reload and GET again; on stale old value reject</text>
 <path class="ln" d="M360,586 h40 v22 h-40" marker-end="url(#a)"/>
-<text class="s" x="408" y="600" text-anchor="start">apply locally via Fresh() (REF TXN commit planned, D14)</text>
+<text class="s" x="408" y="600" text-anchor="start">commit ref transaction (REF TXN), then Fresh()</text>
 <line class="dash" x1="360" y1="630" x2="870" y2="630" marker-end="url(#ap)"/>
 <text class="s" x="615.0" y="624" text-anchor="middle">UDP hint {repo, seq, etag} (best effort)</text>
 <line class="ln" x1="360" y1="668" x2="120" y2="668" marker-end="url(#a)"/>

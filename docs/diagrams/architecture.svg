@@ -80,24 +80,24 @@
 <text class="t" x="76" y="486" text-anchor="start">index.json: the only mutable key (CAS via PutIf)</text>
 <rect class="store" x="80" y="524.5714285714286" width="124" height="51.42857142857143" rx="4"/>
 <text class="m" x="142.0" y="554.2857142857142" text-anchor="middle">[1,30]</text>
-<text class="s" x="142.0" y="592" text-anchor="middle">tier 2</text>
+<text class="s" x="142.0" y="592" text-anchor="middle">large</text>
 <rect class="store" x="210" y="541.7142857142857" width="104" height="34.285714285714285" rx="4"/>
 <text class="m" x="262.0" y="562.8571428571428" text-anchor="middle">[31,41]</text>
-<text class="s" x="262.0" y="592" text-anchor="middle">tier 1</text>
+<text class="s" x="262.0" y="592" text-anchor="middle">medium</text>
 <rect class="warn" x="320" y="557.4285714285714" width="54" height="18.571428571428573" rx="4"/>
 <text class="m" x="347.0" y="552.4285714285714" text-anchor="middle">[42]</text>
-<text class="s" x="347.0" y="592" text-anchor="middle">tier 0</text>
+<text class="s" x="347.0" y="592" text-anchor="middle">small</text>
 <rect class="warn" x="380" y="560.2857142857143" width="54" height="15.714285714285715" rx="4"/>
 <text class="m" x="407.0" y="555.2857142857143" text-anchor="middle">[43]</text>
-<text class="s" x="407.0" y="592" text-anchor="middle">tier 0</text>
+<text class="s" x="407.0" y="592" text-anchor="middle">small</text>
 <rect class="warn" x="440" y="561.7142857142857" width="54" height="14.285714285714286" rx="4"/>
 <text class="m" x="467.0" y="556.7142857142857" text-anchor="middle">[44]</text>
-<text class="s" x="467.0" y="592" text-anchor="middle">tier 0</text>
+<text class="s" x="467.0" y="592" text-anchor="middle">small</text>
 <line class="dash" x1="317" y1="510" x2="317" y2="598"/>
 <text class="s" x="322" y="512" text-anchor="start">frontier = 41</text>
 <text class="s" x="80" y="612" text-anchor="start">bar height = relative pack size (illustrative)</text>
 <rect class="store" x="520" y="466" width="180" height="60" rx="8"/>
-<text class="t" x="610.0" y="491.0" text-anchor="middle">wal/&lt;id&gt;.wal</text>
+<text class="t" x="610.0" y="491.0" text-anchor="middle">wal/&lt;id&gt;.&lt;stamp&gt;.wal</text>
 <text class="s" x="610.0" y="509.0" text-anchor="middle">push + compaction entries</text>
 <rect class="store" x="720" y="466" width="180" height="60" rx="8"/>
 <text class="t" x="810.0" y="491.0" text-anchor="middle">packs/&lt;sha&gt;.pack</text>

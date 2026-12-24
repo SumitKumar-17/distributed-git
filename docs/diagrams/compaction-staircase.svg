@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-labelledby="t d">
+<title id="t">Suffix ratio compaction: one push triggers a cascading merge</title><desc id="d">Two rows of bars, before and after. Before: twelve pointers with sizes 100, 40, 40, 12, 12, 12, 4, 5, 1, 1, 1, 1 after the newest push. The rule scans from the newest pointer for the rightmost pointer that has at least four pointers from it to the end and is smaller than one third of everything after it. That is the first 12, so pointers 4 to 12 merge into one pointer of size 49. After: four pointers 100, 40, 40, 49. Sizes are illustrative.</desc>
+<style>
+  .bg{fill:#fbfaf7}
+  .box{fill:#ffffff;stroke:#3b4a5a;stroke-width:1.5}
+  .store{fill:#dcebfa;stroke:#1f5fbf;stroke-width:1.5}
+  .good{fill:#dff3e4;stroke:#237a40;stroke-width:1.5}
+  .bad{fill:#fbe0df;stroke:#b3261e;stroke-width:1.5}
+  .warn{fill:#fff1d6;stroke:#9a6700;stroke-width:1.5}
+  .hint{fill:#ffffff;stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4}
+  .t{font:600 14px system-ui,sans-serif;fill:#1c2530}
+  .s{font:12.5px system-ui,sans-serif;fill:#44525f}
+  .m{font:12px ui-monospace,Menlo,monospace;fill:#1c2530}
+  .h{font:700 18px system-ui,sans-serif;fill:#1c2530}
+  .ln{stroke:#3b4a5a;stroke-width:1.5;fill:none}
+  .life{stroke:#8a97a4;stroke-width:1.2;stroke-dasharray:3 4;fill:none}
+  .dash{stroke:#6b5aa8;stroke-width:1.5;stroke-dasharray:6 4;fill:none}
+  .redln{stroke:#b3261e;stroke-width:1.8;fill:none}
+  .grnln{stroke:#237a40;stroke-width:1.8;fill:none}
+  .ah{fill:#3b4a5a} .ahr{fill:#b3261e} .ahg{fill:#237a40} .ahp{fill:#6b5aa8}
+  @media (prefers-color-scheme: dark){
+    .bg{fill:#14181d}
+    .box{fill:#1e252d;stroke:#9fb0c1}
+    .store{fill:#17304d;stroke:#6aa6f0}
+    .good{fill:#163524;stroke:#5fc283}
+    .bad{fill:#432120;stroke:#f0807a}
+    .warn{fill:#3d2f10;stroke:#e0b14a}
+    .hint{fill:#1e252d;stroke:#a897e6}
+    .t,.m,.h{fill:#e8edf2} .s{fill:#a9b7c4}
+    .ln{stroke:#9fb0c1} .life{stroke:#6f7d8a} .dash{stroke:#a897e6}
+    .redln{stroke:#f0807a} .grnln{stroke:#5fc283}
+    .ah{fill:#9fb0c1} .ahr{fill:#f0807a} .ahg{fill:#5fc283} .ahp{fill:#a897e6}
+  }
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahr"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
+  <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="660" rx="10"/>
+<text class="h" x="24" y="34" text-anchor="start">Suffix ratio compaction (D15): one push, one merge of the whole tail</text>
+<text class="s" x="24" y="58" text-anchor="start">Rule: merge [i, n) for the rightmost i with at least MinMerge=4 pointers from i to the end and size(i) &lt; 1/3 of the bytes after i.</text>
+<text class="t" x="24" y="96" text-anchor="start">Before: after the newest push (size 1), 12 pointers, sizes in relative bytes</text>
+<rect class="store" x="40" y="165.0" width="52" height="105.0" rx="4"/>
+<text class="m" x="66" y="286" text-anchor="middle">100</text>
+<rect class="store" x="100" y="228.0" width="52" height="42.0" rx="4"/>
+<text class="m" x="126" y="286" text-anchor="middle">40</text>
+<rect class="store" x="160" y="228.0" width="52" height="42.0" rx="4"/>
+<text class="m" x="186" y="286" text-anchor="middle">40</text>
+<rect class="bad" x="220" y="257.4" width="52" height="12.600000000000001" rx="4"/>
+<text class="m" x="246" y="286" text-anchor="middle">12</text>
+<rect class="bad" x="280" y="257.4" width="52" height="12.600000000000001" rx="4"/>
+<text class="m" x="306" y="286" text-anchor="middle">12</text>
+<rect class="bad" x="340" y="257.4" width="52" height="12.600000000000001" rx="4"/>
+<text class="m" x="366" y="286" text-anchor="middle">12</text>
+<rect class="bad" x="400" y="265" width="52" height="5" rx="4"/>
+<text class="m" x="426" y="286" text-anchor="middle">4</text>
+<rect class="bad" x="460" y="264.75" width="52" height="5.25" rx="4"/>
+<text class="m" x="486" y="286" text-anchor="middle">5</text>
+<rect class="bad" x="520" y="265" width="52" height="5" rx="4"/>
+<text class="m" x="546" y="286" text-anchor="middle">1</text>
+<rect class="bad" x="580" y="265" width="52" height="5" rx="4"/>
+<text class="m" x="606" y="286" text-anchor="middle">1</text>
+<rect class="bad" x="640" y="265" width="52" height="5" rx="4"/>
+<text class="m" x="666" y="286" text-anchor="middle">1</text>
+<rect class="bad" x="700" y="265" width="52" height="5" rx="4"/>
+<text class="m" x="726" y="286" text-anchor="middle">1</text>
+<line class="dash" x1="216" y1="130" x2="216" y2="300"/>
+<text class="s" x="222" y="150" text-anchor="start">i = pointer 4: size 12, tail after it = 37, 12 &lt; 37/3 = 12.33</text>
+<text class="s" x="222" y="168" text-anchor="start">and 9 pointers start at i (at least 4), so merge [4, 12]</text>
+<text class="s" x="40" y="314" text-anchor="start">pointers 1 to 3 are untouched: each is at least 1/3 of its tail</text>
+<line class="ln" x1="480" y1="330" x2="480" y2="370" marker-end="url(#a)"/>
+<text class="s" x="492" y="356" text-anchor="start">one compaction entry, one CAS (adjacency and identity re-checked)</text>
+<text class="t" x="24" y="396" text-anchor="start">After: 4 pointers. The merged pack holds reachable(refs at to) minus reachable(refs at from-1)</text>
+<rect class="store" x="40" y="415.0" width="52" height="105.0" rx="4"/>
+<text class="m" x="66" y="536" text-anchor="middle">100</text>
+<rect class="store" x="100" y="478.0" width="52" height="42.0" rx="4"/>
+<text class="m" x="126" y="536" text-anchor="middle">40</text>
+<rect class="store" x="160" y="478.0" width="52" height="42.0" rx="4"/>
+<text class="m" x="186" y="536" text-anchor="middle">40</text>
+<rect class="good" x="220" y="468.55" width="52" height="51.45" rx="4"/>
+<text class="m" x="246" y="536" text-anchor="middle">49</text>
+<text class="s" x="246" y="554" text-anchor="middle">new pointer</text>
+<text class="t" x="330" y="410" text-anchor="start">Invariant after Compact returns:</text>
+<text class="s" x="330" y="430" text-anchor="start">every pointer with at least MinMerge pointers behind it holds</text>
+<text class="s" x="330" y="448" text-anchor="start">at least ratio times its tail, so the tail grows by (1 + ratio)</text>
+<text class="s" x="330" y="466" text-anchor="start">per pointer going left. Index size is at most</text>
+<text class="m" x="330" y="486" text-anchor="start">MinMerge + log_{4/3}(total bytes / smallest push)</text>
+<text class="s" x="330" y="508" text-anchor="start">for any push size distribution (internal/compaction/growth_test.go).</text>
+<text class="s" x="24" y="642" text-anchor="start">Sizes are illustrative, computed with the real rule (plan in internal/compaction/compaction.go), not measured data. The old size tier rule is gone.</text>
+</svg>
