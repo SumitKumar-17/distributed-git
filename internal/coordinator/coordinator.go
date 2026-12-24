@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,8 +28,12 @@ type Coordinator struct {
 	Store  storage.Store
 	Client *http.Client
 	// ServiceToken is sent (Bearer) on calls from the coordinator to nodes.
-	// When empty the caller's own Authorization header is forwarded instead.
+	// When empty and authentication is on, the caller's own Authorization
+	// header (already checked as admin) is forwarded instead, and only to
+	// nodes in the registry. With authentication off nothing is forwarded.
 	ServiceToken string
+
+	authOn bool
 
 	stats storeStats
 }
@@ -37,9 +42,19 @@ func New(reg *scheduler.Registry, st storage.Store) *Coordinator {
 	return &Coordinator{Reg: reg, Store: st, Client: &http.Client{Timeout: 2 * time.Second}}
 }
 
+var nodeNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// validNode checks a heartbeat: a plain node name and an http(s) address.
+func validNode(n scheduler.NodeInfo) bool {
+	if !nodeNameRe.MatchString(n.Name) || n.Name == "." || n.Name == ".." {
+		return false
+	}
+	u, err := url.Parse(n.HTTPAddr)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
 }
@@ -49,13 +64,17 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func (c *Coordinator) Handler() http.Handler { return c.HandlerWith(auth.Open()) }
 
 // HandlerWith serves the API behind an auth policy: heartbeat, overview,
-// fault and rebuild need the admin role when tokens are configured.
+// node, peer and placement lists, fault and rebuild need the admin role (or
+// the service token) when tokens are configured. Only /healthz stays open.
+// With authentication off anyone can register a node through the heartbeat
+// and so receive traffic; run that mode only on trusted networks.
 func (c *Coordinator) HandlerWith(p *auth.Policy) http.Handler {
+	c.authOn = p.Enabled()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /api/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 		var n scheduler.NodeInfo
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&n); err != nil || n.Name == "" || n.HTTPAddr == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&n); err != nil || !validNode(n) {
 			http.Error(w, "bad heartbeat", http.StatusBadRequest)
 			return
 		}
@@ -91,7 +110,7 @@ func (c *Coordinator) setAuth(req *http.Request, caller *http.Request) {
 	switch {
 	case c.ServiceToken != "":
 		req.Header.Set("Authorization", "Bearer "+c.ServiceToken)
-	case caller != nil && caller.Header.Get("Authorization") != "":
+	case c.authOn && caller != nil && caller.Header.Get("Authorization") != "":
 		req.Header.Set("Authorization", caller.Header.Get("Authorization"))
 	}
 }
@@ -211,6 +230,22 @@ func (c *Coordinator) nodeAddr(name string) (string, bool) {
 	return "", false
 }
 
+// escapePath joins path segments with each one escaped, so a "?", "#", "%"
+// or "/" inside a value cannot change the query or the path structure.
+func escapePath(segs ...string) (string, bool) {
+	var b strings.Builder
+	for _, seg := range segs {
+		for _, p := range strings.Split(seg, "/") {
+			if p == "" || p == "." || p == ".." {
+				return "", false
+			}
+			b.WriteByte('/')
+			b.WriteString(url.PathEscape(p))
+		}
+	}
+	return b.String(), true
+}
+
 func (c *Coordinator) proxyPost(w http.ResponseWriter, r *http.Request, node, path string, q url.Values) {
 	base, ok := c.nodeAddr(node)
 	if !ok {
@@ -231,15 +266,24 @@ func (c *Coordinator) proxyPost(w http.ResponseWriter, r *http.Request, node, pa
 	}
 	defer resp.Body.Close()
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
 }
 
 func (c *Coordinator) fault(w http.ResponseWriter, r *http.Request) {
-	c.proxyPost(w, r, r.PathValue("node"), "/admin/fault/"+r.PathValue("action"), r.URL.Query())
+	p, ok := escapePath("admin/fault", r.PathValue("action"))
+	if !ok {
+		http.Error(w, "bad action", http.StatusBadRequest)
+		return
+	}
+	c.proxyPost(w, r, r.PathValue("node"), p, r.URL.Query())
 }
 
 func (c *Coordinator) rebuild(w http.ResponseWriter, r *http.Request) {
-	c.proxyPost(w, r, r.PathValue("node"), "/admin/rebuild/"+r.PathValue("repo"), nil)
+	p, ok := escapePath("admin/rebuild", r.PathValue("repo"))
+	if !ok {
+		http.Error(w, "bad repository", http.StatusBadRequest)
+		return
+	}
+	c.proxyPost(w, r, r.PathValue("node"), p, nil)
 }
