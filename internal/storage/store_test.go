@@ -104,3 +104,22 @@ func TestFaulty(t *testing.T) {
 		t.Fatalf("want unavailable, got %v", err)
 	}
 }
+
+func TestSizeOf(t *testing.T) {
+	ctx := context.Background()
+	fsStore, err := NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, st := range map[string]Store{"memory": NewMemory(), "fs": fsStore} {
+		if _, err := st.Put(ctx, "k/a", []byte("hello")); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := SizeOf(ctx, st, "k/a"); err != nil || n != 5 {
+			t.Fatalf("%s: size %d err %v", name, n, err)
+		}
+		if _, err := SizeOf(ctx, st, "k/missing"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: want not found, got %v", name, err)
+		}
+	}
+}
