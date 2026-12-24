@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -298,5 +299,91 @@ func TestAuthEnforcedAndPassedThrough(t *testing.T) {
 	}
 	if b.auths[0] != "Bearer reader-token-123456" {
 		t.Fatalf("Authorization not passed through: %q", b.auths[0])
+	}
+}
+
+func TestAuthorizationDroppedWhenAuthOff(t *testing.T) {
+	b := newBackend(t, 200)
+	_, srv := gw(t, b)
+	req, _ := http.NewRequest("GET", srv.URL+"/o/r.git/info/refs?service=git-upload-pack", nil)
+	req.Header.Set("Authorization", "Bearer client-secret-token")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || len(b.auths) != 1 || b.auths[0] != "" {
+		t.Fatalf("status %d, node saw Authorization %q", resp.StatusCode, b.auths)
+	}
+}
+
+func TestReservedPathsNeverReachNodes(t *testing.T) {
+	b := newBackend(t, 200)
+	g, srv := gw(t, b)
+	toks, _ := auth.Parse("reader-token-123456:read,admin-token-123456:admin")
+	g.Auth = auth.New(toks, auth.Options{})
+	for _, p := range []string{"/api/rebuild/n1/x.git/y", "/admin/repos/foo.git/index", "/api/fault/x.git/kill"} {
+		req, _ := http.NewRequest("POST", srv.URL+p, nil)
+		req.Header.Set("Authorization", "Bearer reader-token-123456")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 403 {
+			t.Errorf("%s: %d", p, resp.StatusCode)
+		}
+	}
+	if b.hits.Load() != 0 {
+		t.Fatalf("reached a node: %d", b.hits.Load())
+	}
+}
+
+func TestSweepSpool(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "halyard-spool-old")
+	fresh := filepath.Join(dir, "halyard-spool-fresh")
+	other := filepath.Join(dir, "unrelated")
+	for _, f := range []string{old, fresh, other} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-3 * time.Hour)
+	os.Chtimes(old, past, past)
+	os.Chtimes(other, past, past)
+	if n := SweepSpool(dir, time.Hour); n != 1 {
+		t.Fatalf("removed %d", n)
+	}
+	for f, want := range map[string]bool{old: false, fresh: true, other: true} {
+		_, err := os.Stat(f)
+		if (err == nil) != want {
+			t.Errorf("%s exists=%v want %v", filepath.Base(f), err == nil, want)
+		}
+	}
+}
+
+func TestSweepRunsOnFirstRequest(t *testing.T) {
+	b := newBackend(t, 200)
+	g, srv := gw(t, b)
+	dir := t.TempDir()
+	g.Limits.SpoolDir = dir
+	stale := filepath.Join(dir, "halyard-spool-stale")
+	os.WriteFile(stale, []byte("x"), 0o600)
+	past := time.Now().Add(-48 * time.Hour)
+	os.Chtimes(stale, past, past)
+	resp, err := http.Get(srv.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("stale spool file survived the first request")
+	}
+}
+
+func TestDefaultBodyLimitMatchesNode(t *testing.T) {
+	if got := DefaultLimits().MaxBodyBytes; got != 1<<30 {
+		t.Fatalf("gateway default %d must equal the node push limit (1 GiB)", got)
 	}
 }

@@ -42,13 +42,16 @@ type Gateway struct {
 	Cooldown time.Duration
 	// Limits bounds request sizes, concurrency and time (see Limits).
 	Limits Limits
-	// Auth, if set, is enforced before any request is forwarded; the
-	// client's Authorization header is also passed to the nodes, which
-	// enforce their own policy.
+	// Auth, if set, is enforced before any request is forwarded; when it is
+	// enabled the client's Authorization header is also passed to the nodes,
+	// which enforce their own policy. With authentication off the header is
+	// dropped, so a node that registered itself through an open heartbeat
+	// cannot harvest client credentials.
 	Auth *auth.Policy
 
-	inflight atomic.Int64
-	rejected atomic.Int64
+	sweepOnce sync.Once
+	inflight  atomic.Int64
+	rejected  atomic.Int64
 
 	mu     sync.Mutex
 	down   map[string]time.Time
@@ -102,6 +105,18 @@ func (g *Gateway) candidates(repo string) []scheduler.NodeInfo {
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Remove spool files left by a previous, killed gateway (once, on the
+	// first request after start; anything younger than the longest request
+	// is left alone).
+	g.sweepOnce.Do(func() {
+		age := g.Limits.RequestTimeout + g.Limits.BodyTimeout
+		if age < time.Hour {
+			age = time.Hour
+		}
+		if n := SweepSpool(g.Limits.SpoolDir, age); n > 0 {
+			g.Log.Info("removed stale spool files", "count", n)
+		}
+	})
 	if r.URL.Path == "/healthz" {
 		io.WriteString(w, "ok\n")
 		return
@@ -201,8 +216,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // to retry (pushes are idempotent per publication, see node.Push). The
 // returned cancel must be called once the response has been consumed; the
 // per-attempt UpstreamTimeout only bounds the wait for response headers.
-// The client's Authorization header is passed through unchanged, never
-// replaced by a gateway credential.
+// With authentication on, the client's Authorization header is passed
+// through unchanged, never replaced by a gateway credential.
 func (g *Gateway) forward(ctx context.Context, base string, r *http.Request, rb *replayBody) (*http.Response, context.CancelFunc, error) {
 	actx, cancel := context.WithCancel(ctx)
 	u := strings.TrimRight(base, "/") + r.URL.RequestURI()
@@ -212,7 +227,11 @@ func (g *Gateway) forward(ctx context.Context, base string, r *http.Request, rb 
 		return nil, func() {}, err
 	}
 	req.ContentLength = rb.size
-	for _, h := range []string{"Content-Type", "Content-Encoding", "Accept", "Git-Protocol", "User-Agent", "Authorization"} {
+	hdrs := []string{"Content-Type", "Content-Encoding", "Accept", "Git-Protocol", "User-Agent"}
+	if g.Auth.Enabled() {
+		hdrs = append(hdrs, "Authorization")
+	}
+	for _, h := range hdrs {
 		if v := r.Header.Get(h); v != "" {
 			req.Header.Set(h, v)
 		}

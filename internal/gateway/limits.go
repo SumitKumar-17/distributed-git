@@ -6,14 +6,41 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 )
+
+// SpoolPattern is the temp file name pattern for spooled bodies.
+const SpoolPattern = "halyard-spool-*"
+
+// SweepSpool deletes spool files in dir (default os.TempDir()) that were last
+// modified more than olderThan ago: leftovers of a gateway killed with
+// SIGKILL. The age threshold keeps it from touching the live files of another
+// gateway sharing the directory. It returns how many files were removed.
+func SweepSpool(dir string, olderThan time.Duration) int {
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, SpoolPattern))
+	n := 0
+	for _, m := range matches {
+		fi, err := os.Lstat(m)
+		if err != nil || !fi.Mode().IsRegular() || time.Since(fi.ModTime()) < olderThan {
+			continue
+		}
+		if os.Remove(m) == nil {
+			n++
+		}
+	}
+	return n
+}
 
 // Limits bounds what one gateway will accept. Zero disables a limit, except
 // SpoolMemBytes where zero means "always spool to disk".
 type Limits struct {
 	// MaxBodyBytes caps a request body (wire bytes). Larger requests get
-	// 413. Default 256 MiB. Nodes apply their own, separate push limit.
+	// 413. Default 1 GiB, the same as the node push limit (node.Config.MaxPushBytes),
+	// which is measured after decompression; lower it to bound spool disk.
 	MaxBodyBytes int64
 	// SpoolMemBytes is how much of a request body is held in memory.
 	// Bodies beyond it are spooled to a temporary file in SpoolDir so that
@@ -38,7 +65,7 @@ type Limits struct {
 // DefaultLimits returns the defaults documented on Limits.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxBodyBytes:    256 << 20,
+		MaxBodyBytes:    1 << 30,
 		SpoolMemBytes:   1 << 20,
 		MaxInflight:     512,
 		BodyTimeout:     5 * time.Minute,
@@ -103,7 +130,7 @@ func (g *Gateway) readBody(w http.ResponseWriter, r *http.Request) (*replayBody,
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(l.SpoolDir, "halyard-spool-*")
+	f, err := os.CreateTemp(l.SpoolDir, SpoolPattern)
 	if err != nil {
 		return nil, err
 	}
