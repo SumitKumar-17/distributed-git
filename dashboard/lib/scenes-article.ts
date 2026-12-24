@@ -42,8 +42,8 @@ const push: Scene = {
     },
     {
       title: "UPLOAD",
-      body: "The pack and the WAL entry are uploaded under idempotent keys: content hash for the pack, push id for the entry. Uploading the entry does not publish it. The entry has no sequence number yet and nothing points at it.",
-      ref: "protocol.md: Publish algorithm steps 1 and 2; design-decisions.md: D2",
+      body: "The pack and the WAL entry are uploaded under write-once attempt keys that carry a timestamp and a nonce, so no key is ever rewritten (D16). The entry's creation time starts a publish deadline. Uploading the entry does not publish it. The entry has no sequence number yet and nothing points at it.",
+      ref: "protocol.md: Publish algorithm steps 1 and 2; design-decisions.md: D2, D16",
       active: ["A", "store"],
       flows: [{ e: "sA", label: "PUT packs/<sha>" }, { e: "sA2", label: "PUT wal/<id>.wal" }],
       set: { store: [STORE_LINES[0], "wal/<id>.wal  (staged)", "packs/<sha>.pack  (staged)", STORE_LINES[3]] },
@@ -65,8 +65,8 @@ const push: Scene = {
     },
     {
       title: "PUT",
-      body: "The conditional write: PutIf(index.json, new index, If-Match e41). The new index lists the entry at seq 42 and carries the updated refs. This single object write is the linearization point. If it succeeds the push is durable and ordered.",
-      ref: "protocol.md: Publish algorithm steps 4 and 5; design-decisions.md: D1",
+      body: "The conditional write: PutIf(index.json, new index, If-Match e41). The new index lists the entry at seq 42 and carries the updated refs. This single object write is the linearization point. If it succeeds the push is durable and ordered. When several pushes to the same repository are in flight on one node, a group commit loop publishes the ones that do not conflict as one batch with one CAS (D6).",
+      ref: "protocol.md: Publish algorithm steps 4 and 5; design-decisions.md: D1, D6",
       active: ["A"],
       ok: ["store"],
       flows: [{ e: "sA", label: "PutIf If-Match e41" }],
@@ -102,7 +102,7 @@ const cas: Scene = {
   steps: [
     {
       title: "UPLOAD",
-      body: "Two writers hold the same view of the log: index at #41, ETag e0. Each uploads its own pack and its own WAL entry for the next position, entry <id-A> and entry <id-B>. These uploads never collide because keys derive from content and push id.",
+      body: "Two writers hold the same view of the log: index at #41, ETag e0. Each uploads its own pack and its own WAL entry for the next position, entry <id-A> and entry <id-B>. These uploads never collide because every attempt writes its own keys.",
       ref: "protocol.md: Publish algorithm steps 1 and 2",
       active: ["A", "B"],
       flows: [{ e: "ai", label: "PUT pack, wal/<id-A>" }, { e: "bi", label: "PUT pack, wal/<id-B>" }],

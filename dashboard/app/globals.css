@@ -790,9 +790,12 @@ figure.fig figcaption b {
   color: var(--ink-2);
   display: grid;
   gap: 0.3rem;
+  min-width: 0;
 }
 .field input,
 .field select {
+  max-width: 100%;
+  min-width: 0;
   font: inherit;
   font-family: var(--font-mono);
   color: var(--ink);

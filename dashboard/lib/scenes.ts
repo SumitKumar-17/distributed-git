@@ -288,7 +288,7 @@ const walPublish: Scene = {
     {
       title: "Garbage is swept later",
       body: "Objects that were uploaded but never published, from a crash before the CAS, are deleted by a sweeper after a grace period. Nothing the index still references is ever deleted.",
-      ref: "design-decisions.md: D2, D9",
+      ref: "design-decisions.md: D2, D16",
       active: ["sweeper"],
       flows: [{ e: "swP", label: "DELETE if unreferenced" }, { e: "swW", label: "DELETE if unreferenced" }],
     },

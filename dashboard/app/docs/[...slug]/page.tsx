@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listDocs, readDoc, repoUrl } from "@/lib/docs";
 import { Markdown } from "@/components/Markdown";
-import { Paper, TitleBlock } from "@/components/Paper";
+import { BenchmarkCaveat, Paper, TitleBlock } from "@/components/Paper";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +41,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string[
         ]}
       />
       <Paper toc={doc.toc}>
+        {(doc.meta.slug.startsWith("paper/") || doc.meta.slug === "benchmarks") && <BenchmarkCaveat />}
         <Markdown source={doc.body} file={doc.meta.file} />
         <nav className="pager" aria-label="More documents">
           <div>

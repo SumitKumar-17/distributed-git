@@ -3,13 +3,13 @@
 import { useMemo } from "react";
 import { StepFigure, type FigStep } from "./StepFigure";
 
-// Simulation of the merge policy in docs/protocol.md ("Compaction, geometric, recorded in the log"):
-// tier = bitlen(size / base) / 2 (each tier 4x larger); when the trailing run of adjacent pointers in
-// one tier reaches MinMerge (4), they merge into one compaction pointer; a merged pointer may fill the
-// next tier and cascade. Sizes are in units of the base pack size and are illustrative.
+// Simulation of the merge rule in docs/protocol.md ("Compaction, geometric, recorded in the log") and D15,
+// the same rule as internal/compaction plan(): scanning from the newest pointer, find the rightmost pointer i
+// with at least MIN_MERGE pointers starting at it whose size is below RATIO times the sum of the sizes after it,
+// and merge [i, end). Repeat until no pointer qualifies. Push sizes below are illustrative units, not measurements.
 const MIN_MERGE = 4;
-const bitlen = (n: number) => (n <= 0 ? 0 : Math.floor(Math.log2(n)) + 1);
-const tierOf = (size: number) => Math.floor(bitlen(Math.floor(size)) / 2);
+const RATIO = 1 / 3;
+const PUSH_SIZES = [1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 1, 1, 1];
 
 interface Ptr {
   from: number;
@@ -24,49 +24,40 @@ interface Snap {
   fresh?: number;
 }
 
+function plan(ptrs: Ptr[]): { i: number; tail: number } | null {
+  let tail = 0;
+  for (let k = ptrs.length - 1; k >= 0; k--) {
+    if (ptrs.length - k >= MIN_MERGE && ptrs[k].size < RATIO * tail) return { i: k, tail };
+    tail += ptrs[k].size;
+  }
+  return null;
+}
+
 function simulate(): Snap[] {
   let ptrs: Ptr[] = [];
-  const out: Snap[] = [];
+  const out: Snap[] = [{ ptrs, title: "Empty log", note: "No pushes yet. Each push adds one pointer. After every push the compactor applies the merge rule until nothing qualifies." }];
   let seq = 0;
-  const pushOne = () => {
+  for (const size of PUSH_SIZES) {
     seq++;
-    ptrs = [...ptrs, { from: seq, seq, size: 1, kind: "push" }];
-  };
-  // history before the figure starts: twelve pushes, already compacted into three tier 1 pointers
-  for (let k = 0; k < 12; k++) pushOne();
-  ptrs = [0, 1, 2].map((k) => ({ from: k * 4 + 1, seq: k * 4 + 4, size: 4, kind: "compaction" as const }));
-  out.push({ ptrs, title: "Starting point", note: "Twelve pushes have already been folded into three compaction pointers of four pushes each. The frontier is at seq 12." });
-  const mergeStep = () => {
-    // trailing run in the same tier
-    const t = tierOf(ptrs[ptrs.length - 1].size);
-    let k = ptrs.length;
-    while (k > 0 && tierOf(ptrs[k - 1].size) === t) k--;
-    const run = ptrs.length - k;
-    if (run >= MIN_MERGE) {
-      const take = ptrs.slice(ptrs.length - MIN_MERGE);
-      const merged: Ptr = { from: take[0].from, seq: take[take.length - 1].seq, size: take.reduce((a, p) => a + p.size, 0), kind: "compaction" };
-      ptrs = [...ptrs.slice(0, ptrs.length - MIN_MERGE), merged];
-      return merged;
-    }
-    return null;
-  };
-  for (let k = 0; k < 6; k++) {
-    pushOne();
-    const p = ptrs[ptrs.length - 1];
-    out.push({ ptrs, title: `PUSH #${p.seq}`, note: `A push is published at seq ${p.seq}. Its pointer lands to the right of the frontier. The trailing run of tier 0 pointers is now ${ptrs.filter((q) => q.kind === "push").length}, below MinMerge = ${MIN_MERGE}.`, fresh: p.seq });
-    let m = mergeStep();
+    ptrs = [...ptrs, { from: seq, seq, size, kind: "push" }];
+    out.push({
+      ptrs,
+      title: `PUSH #${seq}`,
+      note: `A push of size ${size} is published at seq ${seq}, so its pointer lands to the right of the frontier. The merge rule is checked: ${ptrs.length >= MIN_MERGE ? "at least four pointers exist, but" : "fewer than MinMerge = 4 pointers exist, so"} ${plan(ptrs) ? "a pointer qualifies." : "nothing qualifies yet."}`,
+      fresh: seq,
+    });
     let first = true;
-    while (m) {
+    for (let m = plan(ptrs); m; m = plan(ptrs)) {
+      const take = ptrs.slice(m.i);
+      const merged: Ptr = { from: take[0].from, seq: take[take.length - 1].seq, size: take.reduce((a, p) => a + p.size, 0), kind: "compaction" };
+      const head = ptrs[m.i].size;
+      ptrs = [...ptrs.slice(0, m.i), merged];
       out.push({
         ptrs,
-        title: first ? `MERGE ${m.from}..${m.seq}` : `CASCADE ${m.from}..${m.seq}`,
-        note: first
-          ? `Four adjacent tier 0 pointers reached MinMerge. The primary writes a compaction entry whose pack holds only the objects introduced in ${m.from}..${m.seq}, and one CAS replaces the four pointers with one. The frontier moves to ${m.seq}.`
-          : `The merged pointer completed a run of four in the next tier (4x larger), so the same step repeats: ${m.from}..${m.seq} becomes a single pointer of size ${m.size}.`,
-        fresh: undefined,
+        title: `${first ? "MERGE" : "MERGE AGAIN"} ${merged.from}..${merged.seq}`,
+        note: `Pointer ${take[0].from === take[0].seq ? "#" + take[0].seq : take[0].from + ".." + take[0].seq} has size ${head}, below 1/3 of the ${m.tail} that follows it, and ${take.length} pointers start there. The compactor writes one compaction entry whose pack holds only the objects introduced in ${merged.from}..${merged.seq}, and one CAS replaces the ${take.length} pointers with one. The frontier moves to ${merged.seq}.`,
       });
       first = false;
-      m = mergeStep();
     }
   }
   return out;
@@ -82,7 +73,7 @@ export function GeoCompaction() {
   const render = (i: number) => {
     const s = snaps[i];
     const frontier = Math.max(0, ...s.ptrs.filter((p) => p.kind === "compaction").map((p) => p.seq));
-    const maxSize = 16;
+    const maxSize = 24;
     const bw = (size: number) => 22 + Math.sqrt(size / maxSize) * 140;
     let x = 28;
     const bars = s.ptrs.map((p) => {
@@ -116,7 +107,7 @@ export function GeoCompaction() {
         <g transform="translate(700 36)">
           <rect width={236} height={252} rx={4} style={{ fill: "var(--paper-2)", stroke: "var(--accent)", strokeWidth: 1.25 }} />
           <text x={12} y={20} style={{ fontSize: 12, fontWeight: 600, fontFamily: "var(--font-sans)", fill: "var(--ink)" }}>index.json entries</text>
-          <text x={12} y={36} style={{ fontSize: 10, fontFamily: "var(--font-sans)", fill: "var(--ink-3)" }}>{s.ptrs.length} pointers tile [1, {s.ptrs[s.ptrs.length - 1].seq}]</text>
+          <text x={12} y={36} style={{ fontSize: 10, fontFamily: "var(--font-sans)", fill: "var(--ink-3)" }}>{s.ptrs.length ? `${s.ptrs.length} pointer${s.ptrs.length === 1 ? "" : "s"} tile [1, ${s.ptrs[s.ptrs.length - 1].seq}]` : "no pointers"}</text>
           {[...s.ptrs].reverse().slice(0, 12).map((p, k) => (
             <text key={k} x={12} y={58 + k * 16} style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", fill: p.kind === "compaction" ? "var(--ink)" : "var(--warn)" }}>
               {`${p.kind === "compaction" ? "cmp" : "push"} ${p.from === p.seq ? "#" + p.seq : p.from + ".." + p.seq}  size ${p.size}`}

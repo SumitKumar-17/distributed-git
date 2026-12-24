@@ -139,9 +139,9 @@ export default function Page() {
         <Section id="compaction" title="Compaction">
           <p>
             A long log makes restore slow. Halyard folds runs of small packs into larger ones and records each merge in the log itself, so the log stays a short list of geometrically sized
-            pointers. See protocol.md for the policy and D15 for the rationale.
+            pointers: the index holds at most MinMerge plus a logarithm of the total size, whatever the push sizes. See protocol.md for the rule and D15 for the rationale; the earlier size tier rule is superseded.
           </p>
-          <Figure n={12} wide caption="Four same-tier pointers merge into one, and merges can cascade. The frontier marks everything already compacted. Sizes are illustrative.">
+          <Figure n={12} wide caption="The suffix ratio rule: a pointer smaller than a third of everything after it, with at least four pointers from it to the end, absorbs that suffix into one. The frontier marks everything already compacted. Push sizes are illustrative.">
             <GeoCompaction />
           </Figure>
         </Section>

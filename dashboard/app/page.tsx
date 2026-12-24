@@ -6,14 +6,14 @@ import { sceneById } from "@/lib/scenes-article";
 const guarantees = [
   ["Durable and linearized", "An acknowledged push already exists in object storage, and pushes to one repository are ordered by a compare-and-swap on its index."],
   ["Fresh reads", "A node serves a read only after a conditional GET of the index, and fails closed if it cannot check."],
-  ["Disposable nodes", "Any node can be deleted and rebuilt from the object store alone: snapshot, replay, verify."],
+  ["Disposable nodes", "Any node can be deleted and rebuilt from the object store alone: replay the log's pointers, then verify the refs."],
   ["Gossip is a hint", "Datagram loss costs latency, never correctness, because anti-entropy polling runs regardless."],
 ];
 
 const next = [
-  ["/architecture", "Architecture explorer", "Eight step-through diagrams of push, fetch, publication, CAS races, sync, compaction and recovery."],
+  ["/architecture", "Architecture explorer", "Thirteen step-through figures: the Git object graph, three-phase commit, push, WAL publication, CAS races, replication, fetch freshness, geometric compaction and recovery."],
   ["/dashboard", "Live dashboard", "Nodes, replicas, lag and storage from a running coordinator. Shows an offline state when none is running."],
-  ["/wal", "WAL explorer", "Inspect a repository index: entries, snapshot boundary and per-replica progress."],
+  ["/wal", "WAL explorer", "Inspect a repository index: pointers, compaction frontier and per-replica progress."],
   ["/failures", "Failure simulator", "Kill, wipe, delay gossip and rebuild nodes on the local demo stack."],
   ["/benchmarks", "Benchmarks", "Recorded results with hardware, configuration and caveats beside every chart."],
   ["/docs", "Documentation", "Protocol, design decisions, research notes and blog posts."],
@@ -42,7 +42,7 @@ export default function Home() {
             Every storage node keeps an ordinary bare repository as a cache of that log. If a node dies, another applies the same entries and reaches
             the same state. Placement is a hash, so no routing database has to be correct for data to be safe.
           </p>
-          <Figure n={1} wide caption="One push, end to end. Step through it, or open the architecture explorer for the other seven flows.">
+          <Figure n={1} wide caption="One push, end to end. Step through it, or open the architecture explorer for the other figures.">
             <DiagramPlayer scene={sceneById("push")} compact />
           </Figure>
         </Section>
@@ -57,7 +57,7 @@ export default function Home() {
             ))}
           </dl>
           <p style={{ marginTop: "1rem" }}>
-            Non-goals: multi-repository transactions, access control beyond a bearer token, and a hosting UI. These are the target guarantees from{" "}
+            Non-goals: multi-repository transactions, per-user identity and TLS (access is static role tokens, see the security page), and a hosting UI. These are the target guarantees from{" "}
             <Link href="/docs/architecture">the architecture document</Link>; known gaps are tracked in the{" "}
             <Link href="/docs/implementation-roadmap">implementation roadmap</Link>.
           </p>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { readBenchmarks } from "@/lib/benchmarks";
 import { BenchmarkExplorer } from "@/components/BenchmarkExplorer";
-import { TitleBlock } from "@/components/Paper";
+import { BenchmarkCaveat, TitleBlock } from "@/components/Paper";
 
 export const metadata: Metadata = { title: "Benchmarks" };
 export const dynamic = "force-dynamic";
@@ -16,6 +16,7 @@ export default function Page() {
         meta={[`Reading ${dir}`, `${files.length} result file${files.length === 1 ? "" : "s"}`]}
       />
       <div className="wrap" style={{ paddingTop: "2rem" }}>
+        <div style={{ maxWidth: "46rem" }}><BenchmarkCaveat /></div>
         <section style={{ maxWidth: "46rem", marginBottom: "2rem" }}>
           <h2 style={{ fontSize: "1.25rem", fontWeight: 600, margin: "0 0 0.4rem" }}>How to read these charts</h2>
           <p style={{ margin: 0, color: "var(--ink-2)" }}>

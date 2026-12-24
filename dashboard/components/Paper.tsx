@@ -59,3 +59,15 @@ export function Figure({ n, caption, children, wide }: { n: number; caption: Rea
     </figure>
   );
 }
+
+/** Standing caveat shown above any page that quotes or links benchmark numbers. */
+export function BenchmarkCaveat() {
+  return (
+    <div className="offline" role="note" style={{ background: "var(--warn-soft)", borderColor: "color-mix(in srgb, var(--warn) 45%, var(--rule))", margin: "0 0 1.5rem" }}>
+      <h2 style={{ color: "var(--warn)" }}>Exploratory numbers, not headline results</h2>
+      Every benchmark number on this site comes from a contended exploratory run: the host was shared and its load average was 10 to 14 on 4 cores, so absolute latencies and throughput are inflated and noisy.
+      Treat them as a record that the harness works, not as performance claims. The paper&apos;s evaluation tables stay marked pending until a clean run on a quiet machine lands under <span className="mono">benchmarks/results</span>.
+      The group commit ablation and a meaningful replica scaling run have not completed.
+    </div>
+  );
+}
