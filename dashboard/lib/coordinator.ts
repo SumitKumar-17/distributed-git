@@ -4,16 +4,36 @@ export function coordinatorBase(): string {
   return (process.env.HALYARD_COORDINATOR || "http://localhost:7000").replace(/\/+$/, "");
 }
 
+/** Optional bearer token for admin endpoints (HALYARD_ADMIN_TOKEN). Never sent to the browser. */
+export function authHeaders(extra?: HeadersInit): Headers {
+  const h = new Headers(extra);
+  const t = process.env.HALYARD_ADMIN_TOKEN;
+  if (t && !h.has("authorization")) h.set("authorization", `Bearer ${t}`);
+  return h;
+}
+
 export async function coordFetch(path: string, init: RequestInit = {}, timeoutMs = 3000): Promise<Response> {
   return fetch(coordinatorBase() + path, {
     ...init,
+    headers: authHeaders(init.headers),
     cache: "no-store",
     signal: AbortSignal.timeout(timeoutMs),
   });
 }
 
+/** Readable reason for a failed fetch. Node reports connection failures as an AggregateError with an empty message. */
+export function describeError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  if (err.name === "TimeoutError" || err.name === "AbortError") return "timed out";
+  const c = err.cause as (Error & { code?: string; errors?: unknown[] }) | undefined;
+  const code = c?.code ?? (c?.errors?.[0] as { code?: string } | undefined)?.code;
+  if (code === "ECONNREFUSED") return "connection refused";
+  if (code) return code;
+  return (c?.message || err.message || err.name).trim() || "unreachable";
+}
+
 export function offline(err: unknown, status = 502): Response {
-  const msg = err instanceof Error ? (err.cause instanceof Error ? err.cause.message : err.message) : String(err);
+  const msg = describeError(err);
   return Response.json({ offline: true, error: msg, coordinator: coordinatorBase() }, { status });
 }
 
@@ -61,7 +81,7 @@ export async function fetchNode(name: string, path: string, init: RequestInit = 
   const reg = (await registeredNodes()).find((n) => n.name === name);
   for (const addr of nodeCandidates(name, reg?.http_addr)) {
     try {
-      const res = await fetch(addr + path, { ...init, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+      const res = await fetch(addr + path, { ...init, headers: authHeaders(init.headers), cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
       return { res, addr };
     } catch {
       // try the next candidate

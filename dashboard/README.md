@@ -25,6 +25,7 @@ Node 24 was used for development.
 | `HALYARD_NODE_ADDRS` | demo stack ports | Optional `n1=http://localhost:18081,n2=...`. Nodes register container addresses such as `http://n1:8080`, which a host process cannot reach. For names `n1`, `n2`, ... the server tries `localhost:18081`, `18082`, ... (the ports in `docker-compose.yml`) before the registered address. |
 | `HALYARD_RESULTS_DIR` | `../benchmarks/results` | Directory of benchmark result JSON. |
 | `HALYARD_REPO_URL` | origin remote of the checkout | Base URL used to link repository paths in the docs. |
+| `HALYARD_ADMIN_TOKEN` | unset | Optional. Sent as `Authorization: Bearer` by the server-side proxy routes to coordinator, node and gateway admin endpoints. Never exposed to the browser. |
 
 ## Pages
 
