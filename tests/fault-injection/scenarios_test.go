@@ -86,7 +86,7 @@ func TestS02UploadOKIndexPublishFails(t *testing.T) {
 	h.F.ClearRules()
 	h.Recover(func() error { _, _, err := c.Push(); return err })
 	// Orphans from the failed attempt are collected, live objects are not.
-	comp := &compaction.Compactor{Store: h.Mem, Replica: h.C.Nodes["n1"].Replica, Node: "gc", Log: testkit.Quiet}
+	comp := &compaction.Compactor{Store: h.Mem, Replica: h.C.Nodes["n1"].Replica, Node: "gc", Log: testkit.Quiet, Unsafe: true}
 	n, err := comp.Collect(context.Background(), h.Repo, 0)
 	if err != nil || n == 0 {
 		t.Fatalf("expected orphan collection, got %d %v", n, err)
@@ -273,7 +273,7 @@ func TestS08StaleReplicaAfterCompaction(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		c.CommitPush()
 	}
-	comp := &compaction.Compactor{Store: h.Mem, Replica: h.C.Nodes["n1"].Replica, Node: "n1", Log: testkit.Quiet, MinMerge: 2, BaseBytes: 1 << 20}
+	comp := &compaction.Compactor{Store: h.Mem, Replica: h.C.Nodes["n1"].Replica, Node: "n1", Log: testkit.Quiet, MinMerge: 2, BaseBytes: 1 << 20, Unsafe: true}
 	res, err := comp.Compact(context.Background(), h.Repo)
 	if err != nil || res.Skipped {
 		t.Fatalf("%+v %v", res, err)
@@ -327,7 +327,7 @@ func TestS10CompactionCrashHalfway(t *testing.T) {
 		c.CommitPush()
 	}
 	before, _, _ := index.Load(context.Background(), h.Mem, h.Repo)
-	comp := &compaction.Compactor{Store: h.F, Replica: h.C.Nodes["n1"].Replica, Node: "n1", Log: testkit.Quiet, MinMerge: 2, BaseBytes: 1 << 20}
+	comp := &compaction.Compactor{Store: h.F, Replica: h.C.Nodes["n1"].Replica, Node: "n1", Log: testkit.Quiet, MinMerge: 2, BaseBytes: 1 << 20, Unsafe: true}
 	// Die after the merged entry and pack are uploaded, before the index CAS.
 	rule := h.F.AddRule(storage.Rule{Op: "putif", KeyContains: "index.json", Times: 1})
 	_ = rule

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
 	"github.com/SumitKumar-17/distributed-git/internal/wal"
@@ -163,5 +164,97 @@ func TestPublishBatchSemantics(t *testing.T) {
 	rs, err = PublishBatch(ctx, f, []*wal.Entry{entry("x", up("refs/heads/main", "A", "Z"))}, Options{})
 	if err != nil || rs[0].Err == nil || f.Calls("putif") != 0 {
 		t.Fatalf("rejected batch must not write: %v %v calls=%d", rs[0].Err, err, f.Calls("putif"))
+	}
+}
+
+func staged(t *testing.T, st storage.Store, id string, age time.Duration) *wal.Entry {
+	t.Helper()
+	e, err := wal.Stage(context.Background(), st, "o/r", id, "n", []byte("pack-"+id), []wal.RefUpdate{up("refs/heads/"+id, wal.ZeroSHA, "A")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.CreatedAt = e.CreatedAt.Add(-age) // pretend the entry waited this long
+	return e
+}
+
+func TestPublishRejectsEntryPastDeadline(t *testing.T) {
+	st, ctx := storage.NewMemory(), context.Background()
+	old := staged(t, st, "old", time.Minute)
+	if _, err := Publish(ctx, st, old, Options{MaxStageAge: 30 * time.Second}); !errors.Is(err, ErrStageExpired) {
+		t.Fatalf("want ErrStageExpired, got %v", err)
+	}
+	if idx, _, _ := Load(ctx, st, "o/r"); idx.LastSeq != 0 {
+		t.Fatal("expired entry was published")
+	}
+	// Within the deadline, and with the check disabled, it publishes.
+	if _, err := Publish(ctx, st, staged(t, st, "fresh", time.Second), Options{MaxStageAge: 30 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(ctx, st, old, Options{MaxStageAge: -1}); err != nil {
+		t.Fatal(err)
+	}
+	// A batch rejects only the stale entry.
+	rs, err := PublishBatch(ctx, st, []*wal.Entry{staged(t, st, "b1", time.Hour), staged(t, st, "b2", 0)}, Options{})
+	if err != nil || !errors.Is(rs[0].Err, ErrStageExpired) || rs[1].Err != nil {
+		t.Fatalf("%v %+v", err, rs)
+	}
+	// A retry of an already published id is a duplicate, not an expiry error.
+	if r, err := Publish(ctx, st, old, Options{MaxStageAge: time.Second}); err != nil || !r.Duplicate {
+		t.Fatalf("%v %+v", r, err)
+	}
+}
+
+func TestVerifyStagedRefusesMissingObjects(t *testing.T) {
+	st, ctx := storage.NewMemory(), context.Background()
+	opt := Options{VerifyStaged: true}
+
+	e := staged(t, st, "x", 0)
+	if err := st.Delete(ctx, e.StoredKey()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(ctx, st, e, opt); !errors.Is(err, ErrStagedMissing) {
+		t.Fatalf("missing entry: %v", err)
+	}
+	e = staged(t, st, "y", 0)
+	if err := st.Delete(ctx, e.Pack.Key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(ctx, st, e, opt); !errors.Is(err, ErrStagedMissing) {
+		t.Fatalf("missing pack: %v", err)
+	}
+	if idx, _, _ := Load(ctx, st, "o/r"); idx.LastSeq != 0 || len(idx.Entries) != 0 {
+		t.Fatal("pointer to a missing object was published")
+	}
+	if _, err := Publish(ctx, st, staged(t, st, "z", 0), opt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The verification costs two LIST calls per entry (entry and pack), cached
+// across CAS retries of one call, and nothing when it is off.
+func TestVerifyStagedCost(t *testing.T) {
+	ctx := context.Background()
+	mem := storage.NewMemory()
+	f := storage.NewFaulty(mem)
+	entries := func(prefix string) []*wal.Entry {
+		var es []*wal.Entry
+		for i := 0; i < 8; i++ {
+			es = append(es, staged(t, f, fmt.Sprint(prefix, i), 0))
+		}
+		return es
+	}
+	before := f.Calls("list")
+	if _, err := PublishBatch(ctx, f, entries("off"), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Calls("list") - before; n != 0 {
+		t.Fatalf("verification off made %d LIST calls", n)
+	}
+	before = f.Calls("list")
+	if _, err := PublishBatch(ctx, f, entries("on"), Options{VerifyStaged: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Calls("list") - before; n != 16 {
+		t.Fatalf("verification made %d LIST calls for a batch of 8 entries, want 16", n)
 	}
 }

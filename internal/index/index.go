@@ -64,6 +64,22 @@ func (c *RefConflict) Error() string {
 
 var ErrTooManyRetries = errors.New("index: publish gave up after repeated CAS conflicts")
 
+// ErrStageExpired rejects an entry that waited longer than MaxStageAge between
+// staging and publication. Garbage collection may delete such an entry at any
+// moment, so the caller must stage it again (a new attempt) and retry.
+var ErrStageExpired = errors.New("index: staged entry is past its publish deadline, stage it again")
+
+// ErrStagedMissing is returned by the optional VerifyStaged check when the
+// entry or its pack is no longer in the object store.
+var ErrStagedMissing = errors.New("index: staged entry or pack is missing, stage it again")
+
+// DefaultMaxStageAge is the publish deadline: the longest time between the
+// start of staging (Entry.CreatedAt) and the last index CAS attempt that may
+// publish the entry. Collect refuses retention below compaction.MinRetention,
+// which is a multiple of this value, so a collector never deletes an object
+// that a conforming publisher can still publish.
+const DefaultMaxStageAge = 5 * time.Minute
+
 func empty(repo string) *Index {
 	return &Index{Version: Version, Repo: repo, Refs: map[string]string{}}
 }
@@ -159,6 +175,17 @@ type Options struct {
 	MaxAttempts int
 	BaseBackoff time.Duration
 	MaxBackoff  time.Duration
+	// MaxStageAge is the publish deadline measured from Entry.CreatedAt (zero
+	// means DefaultMaxStageAge, negative disables the check). Entries with a
+	// zero CreatedAt (not produced by wal.Stage) are never rejected.
+	MaxStageAge time.Duration
+	// VerifyStaged makes every publication confirm, right before the CAS,
+	// that the entry object and its pack still exist (one LIST per distinct
+	// key, once per entry per call). It is defense in depth against objects
+	// removed by something other than a conforming Collect (operator error,
+	// bucket lifecycle rules). Default off: the deadline plus attempt unique
+	// keys already make a conforming Collect harmless, see docs/protocol.md.
+	VerifyStaged bool
 }
 
 func (o *Options) defaults() {
@@ -171,6 +198,23 @@ func (o *Options) defaults() {
 	if o.MaxBackoff == 0 {
 		o.MaxBackoff = 100 * time.Millisecond
 	}
+	if o.MaxStageAge == 0 {
+		o.MaxStageAge = DefaultMaxStageAge
+	}
+}
+
+// exists reports whether key is present, using one LIST (no data transfer).
+func exists(ctx context.Context, st storage.Store, key string) (bool, error) {
+	keys, err := st.List(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range keys {
+		if k == key {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // BatchResult is the outcome for one entry of a PublishBatch call.
@@ -205,6 +249,7 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 	repo := entries[0].Repo
 	key := wal.IndexKey(repo)
 	var lastErr error
+	verified := map[string]bool{}
 	for attempt := 1; attempt <= opt.MaxAttempts; attempt++ {
 		cur, ver, err := Load(ctx, st, repo)
 		if err != nil {
@@ -230,12 +275,31 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 				results[i] = BatchResult{Result: &Result{Seq: seq, Duplicate: true, Attempts: attempt}}
 				continue
 			}
+			if opt.MaxStageAge > 0 && !e.CreatedAt.IsZero() && time.Since(e.CreatedAt) > opt.MaxStageAge {
+				results[i] = BatchResult{Err: ErrStageExpired}
+				continue
+			}
+			if opt.VerifyStaged {
+				ok, err := verifyStaged(ctx, st, e, verified)
+				if err != nil {
+					if !retryable(err) {
+						return nil, err
+					}
+					lastErr = err
+					results = nil
+					break
+				}
+				if !ok {
+					results[i] = BatchResult{Err: ErrStagedMissing}
+					continue
+				}
+			}
 			if err := next.CheckRefs(e.RefUpdates); err != nil {
 				results[i] = BatchResult{Err: err}
 				continue
 			}
 			next.LastSeq++
-			ptr := Pointer{Seq: next.LastSeq, ID: e.ID, Key: wal.EntryKey(e.Repo, e.ID), Kind: string(e.Kind)}
+			ptr := Pointer{Seq: next.LastSeq, ID: e.ID, Key: e.StoredKey(), Kind: string(e.Kind)}
 			if e.Pack != nil {
 				ptr.Size = e.Pack.Size
 			}
@@ -251,6 +315,12 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 			inBatch[e.ID] = next.LastSeq
 			results[i] = BatchResult{Result: &Result{Seq: next.LastSeq, Attempts: attempt}}
 			accepted++
+		}
+		if results == nil { // transient error while verifying: retry the attempt
+			if err := backoff(ctx, opt, attempt); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if n := len(next.RecentIDs); n > maxRecentID {
 			next.RecentIDs = next.RecentIDs[n-maxRecentID:]
@@ -287,6 +357,27 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 		}
 	}
 	return nil, fmt.Errorf("%w (last error: %v)", ErrTooManyRetries, lastErr)
+}
+
+// verifyStaged checks the entry object and its pack, caching positive answers
+// for the duration of one PublishBatch call (objects are immutable and the
+// deadline bounds how long the cache can be trusted).
+func verifyStaged(ctx context.Context, st storage.Store, e *wal.Entry, cache map[string]bool) (bool, error) {
+	keys := []string{e.StoredKey()}
+	if e.Pack != nil {
+		keys = append(keys, e.Pack.Key)
+	}
+	for _, k := range keys {
+		if cache[k] {
+			continue
+		}
+		ok, err := exists(ctx, st, k)
+		if err != nil || !ok {
+			return false, err
+		}
+		cache[k] = true
+	}
+	return true, nil
 }
 
 func retryable(err error) bool {

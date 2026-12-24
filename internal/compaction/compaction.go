@@ -24,6 +24,15 @@
 //     from-1) and the ref state is absolute.
 //   - Deletion happens strictly later (Collect), only for objects the index no
 //     longer references and only after a retention window.
+//
+// Garbage collection safety (docs/protocol.md, "Garbage collection"). Every
+// staged object has a key that is written exactly once (wal.Attempt), so
+// Collect can never race a rewrite of a key it is deleting. A publisher
+// refuses to publish an entry older than index.Options.MaxStageAge, and
+// Collect refuses a retention below MinRetention (a multiple of that
+// deadline), so an object old enough to be collected can no longer be
+// published by a conforming client. The remaining assumption is bounded clock
+// skew between clients and collectors, small against MinRetention.
 package compaction
 
 import (
@@ -60,7 +69,24 @@ type Compactor struct {
 	TierBits  int
 	// RepackLocal also consolidates the local git packs after a merge.
 	RepackLocal bool
+	// MaxStageAge is the publish deadline for compaction entries (default
+	// index.DefaultMaxStageAge): a merge that took longer is abandoned.
+	MaxStageAge time.Duration
+	// MinRetention is the smallest retention Collect accepts (default
+	// DefaultMinRetention).
+	MinRetention time.Duration
+	// Unsafe lets Collect run with a retention below MinRetention. Tests
+	// only: it voids the garbage collection safety argument.
+	Unsafe bool
 }
+
+// DefaultMinRetention is three times index.DefaultMaxStageAge: the publish
+// deadline plus room for clock skew, CAS latency and a slow Collect scan.
+const DefaultMinRetention = 3 * index.DefaultMaxStageAge
+
+// ErrRetentionTooShort is returned by Collect for a retention below the
+// minimum, which could delete objects of a push that is still publishing.
+var ErrRetentionTooShort = errors.New("compaction: retention below the safe minimum")
 
 type Result struct {
 	Skipped     bool
@@ -219,14 +245,15 @@ func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i,
 		return false, 0, err
 	}
 
-	e := &wal.Entry{Repo: repo, Kind: wal.KindCompaction, Node: c.Node, CreatedAt: time.Now().UTC(),
+	at := wal.NewAttempt()
+	e := &wal.Entry{Repo: repo, Kind: wal.KindCompaction, Node: c.Node, CreatedAt: at.Stamp,
 		Range: &wal.Range{From: from, To: to}, RefsAfter: after}
 	sum := "empty"
 	if len(pack) > 0 {
 		h := sha256.Sum256(pack)
 		sha := hex.EncodeToString(h[:])
 		sum = sha[:12]
-		e.Pack = &wal.PackRef{Key: wal.PackKey(repo, sha), SHA256: sha, Size: int64(len(pack))}
+		e.Pack = &wal.PackRef{Key: wal.AttemptPackKey(repo, sha, at), SHA256: sha, Size: int64(len(pack))}
 		if _, err := c.Store.Put(ctx, e.Pack.Key, pack); err != nil {
 			return false, 0, err
 		}
@@ -236,7 +263,8 @@ func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i,
 	if err != nil {
 		return false, 0, err
 	}
-	ekey := wal.EntryKey(repo, e.ID)
+	ekey := wal.AttemptEntryKey(repo, e.ID, at)
+	e.Key = ekey
 	if _, err := c.Store.Put(ctx, ekey, eb); err != nil {
 		return false, 0, err
 	}
@@ -245,7 +273,14 @@ func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i,
 		ptr.Size = e.Pack.Size
 	}
 
+	maxAge := c.MaxStageAge
+	if maxAge == 0 {
+		maxAge = index.DefaultMaxStageAge
+	}
 	for attempt := 1; attempt <= 64; attempt++ {
+		if time.Since(at.Stamp) > maxAge {
+			return false, 0, nil // past the publish deadline: Collect may take it; a later round merges again
+		}
 		cur, ver, err := index.Load(ctx, c.Store, repo)
 		if err != nil {
 			return false, 0, err
@@ -295,10 +330,38 @@ func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i,
 
 // Collect deletes WAL entries and packs that the index no longer references
 // and that are older than retention. It never deletes anything referenced by
-// the index or by a recent orphan entry, and it only deletes packs that an
-// expired entry referenced (a pack with no referrer at all might belong to a
-// push between its pack upload and entry upload, so it is left alone).
+// the index or by a recent orphan entry.
+//
+// Soundness. Objects written by this version have attempt keys (wal.Attempt):
+// the key is written once, its stamp is in the key, its content is immutable.
+// "Expired" is therefore a stable verdict, and the deletion needs no
+// conditional or revalidating step: a conforming publisher stops publishing an
+// entry MaxStageAge after its stamp, and retention is at least MinRetention,
+// so nothing Collect deletes can still become referenced. A pack is deleted
+// only with the entry that names it, or, when no entry names it, once its own
+// stamp is past retention (a client that died between pack and entry upload).
+//
+// Legacy objects (deterministic keys from earlier versions) may be rewritten
+// by a retry, so their entry is read again right before deletion; that narrows
+// but cannot close the race. They age out once no writer produces them.
 func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Duration) (deleted int, err error) {
+	min := c.MinRetention
+	if min == 0 {
+		min = DefaultMinRetention
+	}
+	if retention < min && !c.Unsafe {
+		return 0, fmt.Errorf("%w: %s < %s", ErrRetentionTooShort, retention, min)
+	}
+	// List first, then read the index: an entry published after the index
+	// read was staged within MaxStageAge, hence not older than retention.
+	walKeys, err := c.Store.List(ctx, "repos/"+repo+"/wal/")
+	if err != nil {
+		return 0, err
+	}
+	packKeys, err := c.Store.List(ctx, "repos/"+repo+"/packs/")
+	if err != nil {
+		return 0, err
+	}
 	idx, _, err := index.Load(ctx, c.Store, repo)
 	if err != nil {
 		return 0, err
@@ -317,11 +380,7 @@ func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Dur
 	}
 	cutoff := time.Now().Add(-retention)
 	candidatePacks := map[string]bool{}
-	retainedPacks := map[string]bool{}
-	walKeys, err := c.Store.List(ctx, "repos/"+repo+"/wal/")
-	if err != nil {
-		return 0, err
-	}
+	referencedPacks := map[string]bool{} // named by some entry that is not being deleted
 	for _, k := range walKeys {
 		if liveEntry[k] {
 			continue
@@ -332,9 +391,19 @@ func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Dur
 		}
 		if e.CreatedAt.After(cutoff) {
 			if e.Pack != nil {
-				retainedPacks[e.Pack.Key] = true
+				referencedPacks[e.Pack.Key] = true
 			}
 			continue
+		}
+		if _, stamped := wal.StagedAt(k); !stamped {
+			// Legacy key: re-read, the key may have been rewritten since the listing.
+			again, err := wal.Load(ctx, c.Store, k)
+			if err != nil || again.CreatedAt.After(cutoff) {
+				if err == nil && again.Pack != nil {
+					referencedPacks[again.Pack.Key] = true
+				}
+				continue
+			}
 		}
 		if e.Pack != nil {
 			candidatePacks[e.Pack.Key] = true
@@ -344,8 +413,17 @@ func (c *Compactor) Collect(ctx context.Context, repo string, retention time.Dur
 		}
 		deleted++
 	}
+	// Orphan packs: no entry names them, and their own stamp is past retention.
+	for _, k := range packKeys {
+		if livePack[k] || referencedPacks[k] || candidatePacks[k] {
+			continue
+		}
+		if at, ok := wal.StagedAt(k); ok && at.Before(cutoff) {
+			candidatePacks[k] = true
+		}
+	}
 	for k := range candidatePacks {
-		if livePack[k] || retainedPacks[k] {
+		if livePack[k] || referencedPacks[k] {
 			continue
 		}
 		if err := c.Store.Delete(ctx, k); err != nil {

@@ -51,7 +51,7 @@ func (e *env) push(msg string) error {
 }
 
 func (e *env) compactor(t *testing.T, st storage.Store) *Compactor {
-	return &Compactor{Store: st, Replica: materializer.New(st, t.TempDir(), quiet), Node: "primary", Log: quiet, MinMerge: 4, BaseBytes: 64}
+	return &Compactor{Store: st, Replica: materializer.New(st, t.TempDir(), quiet), Node: "primary", Log: quiet, MinMerge: 4, BaseBytes: 64, Unsafe: true}
 }
 
 // assertRebuilds checks that a brand new replica reconstructs the exact head.

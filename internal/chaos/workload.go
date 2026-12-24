@@ -507,13 +507,13 @@ func (r *runner) maintenance(kind Kind, s *Slot) {
 	var err error
 	switch kind {
 	case KindCompact:
-		c := &compaction.Compactor{Store: n.Cfg.Store, Replica: n.Replica, Node: s.Name, Log: testkit.Quiet, MinMerge: r.cfg.MinMerge, RepackLocal: true}
+		c := &compaction.Compactor{Store: n.Cfg.Store, Replica: n.Replica, Node: s.Name, Log: testkit.Quiet, MinMerge: r.cfg.MinMerge, RepackLocal: true, Unsafe: true}
 		var res *compaction.Result
 		if res, err = c.Compact(ctx, r.cfg.Repo); err == nil {
 			op.Info = fmt.Sprintf("merges=%d", res.Merges)
 		}
 	case KindCollect:
-		c := &compaction.Compactor{Store: n.Cfg.Store, Replica: n.Replica, Node: s.Name, Log: testkit.Quiet}
+		c := &compaction.Compactor{Store: n.Cfg.Store, Replica: n.Replica, Node: s.Name, Log: testkit.Quiet, Unsafe: true}
 		var del int
 		if del, err = c.Collect(ctx, r.cfg.Repo, r.cfg.Retention); err == nil {
 			op.Info = fmt.Sprintf("deleted=%d", del)
