@@ -45,7 +45,7 @@ Per repetition every workload does: initial push (timed), single bare clone (tim
 | `scenarios.wal_persistence` | `wal.Stage` (pack and entry upload) and `index.Publish` (index read plus CAS) timed separately at the storage layer, random payloads of three sizes, with and without simulated store latency |
 | `scenarios.replication_lag` | 3 gossip enabled nodes on one store: time from push ack at n1 to n2 and n3 having applied it. Also an anti-entropy only variant (no gossip) |
 | `scenarios.recovery` | delete the node's local repo, rebuild from object storage alone (`Replica.Rebuild`), for several history lengths. Sync-replica comparison: re-clone from a surviving replica |
-| `scenarios.compaction` | `compaction.Compactor.Compact` duration, merges, merged pack bytes, and restore time before and after compaction |
+| `scenarios.compaction` | `compaction.Compactor.Compact` duration (suffix ratio merge rule, defaults `MinMerge` 4, `Ratio` 1/3), merges, merged pack bytes, `compact_skipped`, and restore time before and after compaction |
 | `scaling` (separate run) | the replica scaling study, see below |
 
 Object storage bandwidth is `runs[].reps[].object_store` (bytes up and down, call counts, CAS conflicts). Local disk I/O is in `resources`. Memory is `resources.peak_rss_mb` and `peak_heap_mb`.
@@ -61,7 +61,14 @@ Object storage bandwidth is `runs[].reps[].object_store` (bytes up and down, cal
 
 ## Group commit ablation (D6)
 
-`make bench-groupcommit-quick` / `make bench-groupcommit` run `-experiment groupcommit` and write `groupcommit-<profile>-<timestamp>.json` plus `charts/groupcommit-*.svg`. N real git clients (default 1, 4, 16, 64) push pre-built commits to N different branches of one repo through one halyard node, with `refs.Manager.NoBatch` false (group commit on) versus true (off), under SIMULATED low and high latency on `put` and `putif` (`-scale-put-low`, `-scale-put-high`). Reported per point: `pushes_per_s`, `push_p50_ms`/`p95`/`p99`, `putif_calls` and `putif_per_push` (CAS calls counted at the Store wrapper), `cas_conflicts` and `cas_conflicts_per_push` (rejected CAS, each is a retry), `index_batches`, `batched_entries`, `avg_batch_size`, `cpu_util_pct`. Result field `group_commit.series[].points[]` (`writers`, `summary`, `reps`).
+`make bench-groupcommit-quick` / `make bench-groupcommit` run `-experiment groupcommit` and write `groupcommit-<profile>-<timestamp>.json` plus `charts/groupcommit-*.svg`. N real git clients push pre-built commits to N different branches of one repo through one halyard node, with `refs.Manager.NoBatch` false (group commit on) versus true (off), under SIMULATED low and high latency on `put` and `putif` (`-scale-put-low`, `-scale-put-high`). Writer counts default to 1,4,16 (quick) and 1,4,16,64 (full). Reported per point: `pushes_per_s`, `push_p50_ms`/`p95`/`p99`, `putif_calls` and `putif_per_push` (CAS calls counted at the Store wrapper), `cas_conflicts` and `cas_conflicts_per_push` (rejected CAS, each is a retry), `index_batches`, `batched_entries`, `avg_batch_size`, `cpu_util_pct`, `push_failures`, `pushes_killed_at_deadline`. Result field `group_commit.series[].points[]` (`writers`, `summary`, `reps`, `skipped`).
+
+Why it needs bounds: a full grid is 4 series x writer counts x (1 warmup + reps) points, and every point builds a node, copies one client repo per writer and pre-builds a commit chain per writer. With 64 clients on a 4 core host, and without group commit every push contending for one index CAS (up to 64 attempts each, with backoff), a push can plausibly take seconds (inferred from the code, not profiled), so a point can outlast its window by a lot. Under load the whole grid takes hours, and the earlier version wrote its JSON only at the very end, so an interrupted run left nothing. Now:
+
+- Every point is created up front marked `skipped: "not reached"` and filled in after each repetition; the file is rewritten atomically (temp file plus rename) after every repetition, with `partial: true` until the run completes. An interrupted run (SIGINT, SIGTERM) or one that hits `-gc-budget` (default quick 20m, full 90m) stops cleanly, keeps what is finished, sets `partial_reason`, and exits with status 3.
+- Pushes still running `-gc-grace` (default 20s) after the measured window are killed and counted in `push_failures` and `pushes_killed_at_deadline`.
+- Each client pre-builds only as many commits as it can push in warmup plus window (about 12 per second, at most 200), which keeps setup cheap at 64 writers.
+- A point interrupted mid window is discarded, not reported.
 
 ## Running
 
@@ -70,6 +77,7 @@ make bench-quick            # small sizes, 3 repetitions + 1 warmup, writes benc
 make bench                  # full sizes, 7 repetitions + 1 warmup (long)
 make bench-scaling-quick    # replica scaling study, small
 make bench-scaling
+make bench-clean            # idle machine runner: load gate, quick matrix, scaling, group commit, validation
 make bench-charts RESULT=benchmarks/results/quick-<ts>.json   # re-render charts
 ```
 
@@ -86,6 +94,23 @@ make bench-quick
 Requirements: `git`, Go, Linux (`/proc`, `/sys` are read for system info and I/O accounting). The default scratch directory is `benchmarks/.work` (git ignored). Use a real disk: on tmpfs the disk I/O numbers are meaningless, and the result records `workdir_filesystem` so this is visible.
 
 Before running, close other heavy processes. Policy: if the 1 minute load average at start or end exceeds 4 the run is flagged `exploratory_contended` in `meta`, the chart captions say EXPLORATORY, and the numbers must not be presented as clean. Every repetition also records `metrics.loadavg_1m`. The result stores `loadavg_1m_at_start` and `loadavg_1m_at_end`; a load average above the core count means the numbers are contaminated by other work.
+
+## Clean run procedure
+
+For results that may be presented as clean, use the runner on an idle machine (nothing else running, ideally nothing but this):
+
+```sh
+make bench-clean                 # refuses to start unless the 1 minute load average is below 2
+make bench-clean WAIT=1          # polls up to 20 minutes for the load to drop, then starts or gives up
+make bench-clean-full WAIT=1     # also the full profiles (hours)
+benchmarks/run_clean.sh --help   # --out DIR, --max-load N, --only STEPS, --bench-args FLAGS (smoke tests)
+```
+
+`run_clean.sh` builds the bench binary once, then runs in order the quick matrix with scenarios (`make bench-quick` flags), the quick scaling study and the quick group commit ablation, and with `--full` the full matrix, full scaling and full group commit ablation. After each run it calls `bench -validate` on the file it wrote. At the end it prints the load at start and end, every result path, and a manifest `clean-run-<ts>.manifest.json` (script level load at start and end plus the files). The log is `benchmarks/.work/run_clean-<ts>.log`. Each result file also carries its own `loadavg_1m_at_start` and `_at_end`. Exit status: 0 all valid and clean, 1 refused or a run or validation failed, 3 valid but exploratory (load went above 4 during the run, so rerun when idle).
+
+### Validator
+
+`bench -validate FILE` (also `make bench-validate RESULT=FILE`; add `-allow-partial` before `-validate` to accept an interrupted group commit file) exits non-zero and prints `INVALID: ...` lines when: the JSON does not match the schema or `schema_version` is not 1; `meta` lacks `git_commit`, `go_version`, `git_version`, `cpu_model`, `kernel`, `cpu_cores`, `ram_total_mb`, `loadavg_1m_at_start`, `loadavg_1m_at_end` or `exploratory_contended` (keys must be present, not just zero); `exploratory_contended` disagrees with the rule (true if and only if start or end load is above 4); timestamps are missing; the result is `partial`; a group commit or scaling point is skipped or has no repetitions; a workload run has no repetitions; the compaction scenario failed. Warnings (not failures): exploratory, dirty working tree (our own `benchmarks/results` and `benchmarks/.work` are ignored for that), failed pushes, workload failures.
 
 ## Methodology
 
@@ -142,6 +167,7 @@ One file per run: `results/<name>-<UTC timestamp>.json`. Charts are written to `
   },
   group_commit?: { writer_counts[], window_seconds, window_warmup_seconds, description, caveat,   // only in -experiment groupcommit files
                    series[]: { label, group_commit, sim_put_latency_ms, points[]: { writers, summary, reps[], skipped? } } },
+  partial?, partial_reason?,               // group commit files only, see above
   scaling?: {                                // only in -experiment scaling files
     replica_counts[], window_warmup_seconds, window_seconds, push_clients,
     clone_clients_per_replica, repo, caveat,
@@ -167,7 +193,7 @@ Replication lag: `lag_p50_ms`, `lag_p95_ms`, `lag_p99_ms`, `lag_max_ms`, `timeou
 
 Recovery: `rebuild_ms`, `first_clone_after_loss_ms`, `rebuild_objstore_down_mb`.
 
-Compaction: `compact_ms`, `merges`, `pointers_merged`, `merged_pack_mb`, `frontier_seq`, `entries_before`, `entries_after`, `restore_before_ms`, `restore_after_ms`, `restore_*_down_mb`, `compact_objstore_up_mb`, `compact_objstore_down_mb`.
+Compaction: `compact_ms`, `compact_skipped`, `merges`, `pointers_merged`, `merged_pack_mb`, `frontier_seq`, `entries_before`, `entries_after`, `restore_before_ms`, `restore_after_ms`, `restore_*_down_mb`, `compact_objstore_up_mb`, `compact_objstore_down_mb`.
 
 Scaling: `clones_per_min`, `pushes_per_min`, `clone_failures`, `push_failures`, `push_p50_ms`, `push_p95_ms`, `cas_conflicts`, `cas_conflicts_per_push`, `putif_calls`, `putif_attempts_per_push`, `cpu_util_clone_pct`, `cpu_util_push_pct`, `push_clients_exhausted_chain` (nonzero means a client ran out of pre-built commits and the push window is under-filled).
 
@@ -175,8 +201,10 @@ Scaling: `clones_per_min`, `pushes_per_min`, `clone_failures`, `push_failures`, 
 
 ```
 benchmarks/
+  run_clean.sh      clean run driver (load gate, ordered runs, validation)
   cmd/bench/        the program (main.go flags, execute.go orchestration, systems.go the three systems,
-                    workloads.go, scenarios.go, scaling.go, charts.go, scalingchart.go, stats.go, sysinfo.go, gitx.go)
+                    workloads.go, scenarios.go, scaling.go, groupcommit.go, validate.go, charts.go, scalingchart.go,
+                    stats.go, sysinfo.go, gitx.go)
   results/          result JSON (committed) and charts/ (generated from the JSON only)
   .work/            scratch (ignored)
 ```

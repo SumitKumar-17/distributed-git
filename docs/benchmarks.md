@@ -8,8 +8,9 @@ What exists and what does not:
 |---|---|---|
 | workload matrix and scenarios (quick) | `benchmarks/results/quick-20261223T063118Z.json` | done, contended (load 9.9 at start, 12.4 at end) |
 | replica scaling study (quick) | `benchmarks/results/scaling-quick-20261223T064327Z.json` | done, contended (load 12.4 / 13.2), no usable scaling signal |
-| group commit ablation | none | **missing**: started but not finished in the time available. The harness (`-experiment groupcommit`, `make bench-groupcommit-quick`) is committed and smoke tested only. No result is reported. |
-| full profile (`make bench`) | none | not run |
+| group commit ablation | none | **missing**: the first attempt did not finish. The harness is now bounded (time budget, kill deadline, incremental partial results) and smoke tested for seconds only; no result is reported. Run it with `make bench-clean`. |
+| full profile (`make bench`) | none | not run (`make bench-clean-full`) |
+| clean run (`make bench-clean`) | none | **pending**: to be run on an idle machine (load below 2). The two result files above stay exploratory and are kept for reference only. |
 | MinIO (real S3 compatible) | none | not run, `DGIT_S3_ENDPOINT` was not set |
 
 Run environment (from the JSON): Intel Core i5-6300U, 4 logical CPUs, 15.5 GiB RAM (5.9 GiB available at start), Linux 7.3.4, ext4 on a non-rotational disk, Go 1.27.4, git 2.56.1, commit `af764351e5` (working tree dirty because other agents were editing other paths), seed 1, warm page cache, 3 measured repetitions after 1 discarded warmup. `bench-quick` took 597 s here, not the under 2 minutes it should take on an idle machine; contention stretched every git subprocess.
@@ -73,7 +74,7 @@ Deleting a node's local repo and rebuilding from object storage by replaying the
 
 ## Compaction
 
-`compaction.Compactor.Compact` over a repo of single-push entries (geometric merging recorded in the WAL, default `MinMerge` 4, `BaseBytes` 4096):
+`compaction.Compactor.Compact` over a repo of single-push entries (merging recorded in the WAL). **Note:** the numbers below were measured before the compaction policy changed from size tiers to the suffix ratio rule (`MinMerge` 4, `Ratio` 1/3; `BaseBytes` is ignored now). The benchmark code is updated, the numbers are not, and they must be re-measured by the clean run before they are used:
 
 | WAL entries | compaction time | merges | pointers merged | entries after | restore before | restore after |
 |---|---|---|---|---|---|---|
@@ -88,7 +89,7 @@ Replica counts 1, 2 and 4 on one 4 CPU host. Series: `halyard-sim-put5ms` and `h
 
 ## Group commit ablation
 
-Not measured (see status). The harness is in `benchmarks/cmd/bench/groupcommit.go`.
+Not measured (see status). The harness is in `benchmarks/cmd/bench/groupcommit.go`. The earlier attempt did not finish because the grid (4 series, up to 64 concurrent git clients per point, 1 warmup plus 3 measured repetitions each) has no bound and, under load above 10, a 64 writer point without group commit plausibly ran far past its window (inferred from the code, not profiled: every push contends for one index CAS, up to 64 attempts each, and in flight pushes were awaited without a limit; the exact stall was not captured), while results were written only at the very end, so interrupting it lost everything. It now has a time budget, kills pushes that outlive the window, and rewrites a valid partial file after every repetition. Smoke runs (1 to 4 writers, 2 s windows) complete in under 10 s per point even at load 20; they are not reported.
 
 ## Threats to validity
 
@@ -103,6 +104,8 @@ Not measured (see status). The harness is in `benchmarks/cmd/bench/groupcommit.g
 - **Dirty tree.** The benchmarked commit had uncommitted edits by other agents in other paths.
 
 ## Reproduce
+
+For results to be presented as clean use `make bench-clean` (add `WAIT=1` to wait up to 20 minutes for load below 2). It runs the quick matrix, scaling study and group commit ablation in order, records load at start and end, validates every result file (`bench -validate`) and prints the paths; `make bench-clean-full` adds the full profiles. Procedure and validator rules are in `benchmarks/README.md`. Results with load above 4 at start or end are labelled `exploratory_contended` and must stay labelled exploratory.
 
 ```sh
 make bench-quick            # about 10 minutes under contention, intended under 2 on an idle machine
