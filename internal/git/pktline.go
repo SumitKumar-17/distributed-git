@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 )
 
 // Minimal pkt-line framing, enough to split a receive-pack request into its
@@ -105,6 +106,20 @@ func HasCap(caps []string, name string) bool {
 
 // ReportStatus formats a receive-pack response. failed maps ref to reason;
 // refs absent from failed are reported ok. unpackErr, when set, fails all.
+// safeRef makes a client supplied ref name printable in a report line: control
+// characters (newline above all) would otherwise forge extra report lines.
+func safeRef(ref string) string {
+	if len(ref) > 256 {
+		ref = ref[:256] + "..."
+	}
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return '?'
+		}
+		return r
+	}, ref)
+}
+
 func ReportStatus(cmds []Command, failed map[string]string, unpackErr string, sideband bool) []byte {
 	var inner []byte
 	if unpackErr != "" {
@@ -113,12 +128,13 @@ func ReportStatus(cmds []Command, failed map[string]string, unpackErr string, si
 		inner = AppendPkt(inner, "unpack ok\n")
 	}
 	for _, c := range cmds {
+		ref := safeRef(c.Ref)
 		if reason, bad := failed[c.Ref]; bad {
-			inner = AppendPkt(inner, "ng "+c.Ref+" "+reason+"\n")
+			inner = AppendPkt(inner, "ng "+ref+" "+reason+"\n")
 		} else if unpackErr != "" {
-			inner = AppendPkt(inner, "ng "+c.Ref+" unpacker error\n")
+			inner = AppendPkt(inner, "ng "+ref+" unpacker error\n")
 		} else {
-			inner = AppendPkt(inner, "ok "+c.Ref+"\n")
+			inner = AppendPkt(inner, "ok "+ref+"\n")
 		}
 	}
 	inner = AppendFlush(inner)

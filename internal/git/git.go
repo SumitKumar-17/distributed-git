@@ -76,7 +76,24 @@ func (r *Repo) run(ctx context.Context, stdin io.Reader, args ...string) ([]byte
 // IndexPack ingests a pack from stdin, completing thin packs against local
 // objects, and returns the path of the resulting complete pack file.
 func (r *Repo) IndexPack(ctx context.Context, pack io.Reader) (string, error) {
-	out, err := r.run(ctx, pack, "index-pack", "--stdin", "--fix-thin")
+	return r.indexPack(ctx, pack, false)
+}
+
+// IndexPackStrict is IndexPack for untrusted input (a client push): it also
+// runs git's object checks (the equivalent of receive.fsckObjects), so
+// malformed objects and broken links are refused at ingest. Replaying packs
+// that are already in the log uses the lenient IndexPack: the log is the truth
+// and must stay replayable.
+func (r *Repo) IndexPackStrict(ctx context.Context, pack io.Reader) (string, error) {
+	return r.indexPack(ctx, pack, true)
+}
+
+func (r *Repo) indexPack(ctx context.Context, pack io.Reader, strict bool) (string, error) {
+	args := []string{"index-pack", "--stdin", "--fix-thin"}
+	if strict {
+		args = append(args, "--strict")
+	}
+	out, err := r.run(ctx, pack, args...)
 	if err != nil {
 		return "", err
 	}
@@ -112,10 +129,10 @@ func (r *Repo) UpdateRef(ctx context.Context, ref, newSHA, oldSHA string) error 
 		oldSHA = zero
 	}
 	if strings.Trim(newSHA, "0") == "" {
-		_, err := r.run(ctx, nil, "update-ref", "-d", ref, oldSHA)
+		_, err := r.run(ctx, nil, "update-ref", "-d", "--", ref, oldSHA)
 		return err
 	}
-	_, err := r.run(ctx, nil, "update-ref", ref, newSHA, oldSHA)
+	_, err := r.run(ctx, nil, "update-ref", "--", ref, newSHA, oldSHA)
 	return err
 }
 
