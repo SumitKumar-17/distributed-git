@@ -46,13 +46,19 @@ type Replica struct {
 	locks map[string]*sync.Mutex
 	life  map[string]*sync.RWMutex
 	gen   map[string]uint64
+	lease map[string]int // repo -> leases held (see RLock)
 	seq   atomic.Uint64
+	warn  sync.Map // "repo\x00ref" -> struct{}: skipped invalid names already logged
 }
 
 // ErrBusy is returned by Evict when a lease is held on the repository.
 var ErrBusy = errors.New("materializer: repository is in use")
 
 const trashName = ".trash"
+
+// EmptyName is the directory (under Root) of the shared empty repository a
+// node serves for repositories that do not exist. It is not wiped.
+const EmptyName = ".empty.git"
 
 var tmpRe = regexp.MustCompile(`\.git\.new-\d+$`)
 
@@ -89,7 +95,7 @@ func New(st storage.Store, root string, log *slog.Logger) *Replica {
 		log = slog.Default()
 	}
 	r := &Replica{Store: st, Root: root, Log: log, Grace: 3 * time.Second,
-		locks: map[string]*sync.Mutex{}, life: map[string]*sync.RWMutex{}, gen: map[string]uint64{}}
+		locks: map[string]*sync.Mutex{}, life: map[string]*sync.RWMutex{}, gen: map[string]uint64{}, lease: map[string]int{}}
 	r.sweep()
 	return r
 }
@@ -138,20 +144,45 @@ func (r *Replica) bump(repo string) {
 	r.mu.Unlock()
 }
 
-// RLock takes a shared lease on the repository directory and returns the
-// release. While any lease is held the directory is neither replaced nor
-// removed (rebuild swaps, eviction and wipe wait or give up), so a request
-// can run several git processes against one stable directory. In-place
-// catch-up (applying entries) is not blocked by leases. A lease holder must
-// not call Sync, Rebuild or Lock while holding it.
+// RLock takes a shared lease on the repository and returns the release. While
+// any lease is held the repository is neither evicted nor wiped (Evict gives
+// up, Wipe waits), and a directory replaced by a rebuild is kept in the trash
+// until the lease ends, so a git process started on it can finish however
+// long it runs. Rebuild swaps do not wait for leases: a swap is an atomic
+// rename that gives later git calls the new complete directory, so a lease
+// holder running several processes must compare Gen. In-place catch-up
+// (applying entries) is not blocked by leases either. A lease holder must not
+// call Sync, Rebuild or Lock while holding it.
 func (r *Replica) RLock(repo string) func() {
 	l := r.lifeLock(repo)
 	l.RLock()
-	return l.RUnlock
+	r.mu.Lock()
+	r.lease[repo]++
+	r.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			r.mu.Lock()
+			r.lease[repo]--
+			r.mu.Unlock()
+			l.RUnlock()
+		})
+	}
 }
 
-// discard moves a directory into the trash and deletes it after Grace.
-func (r *Replica) discard(path string) error {
+func (r *Replica) leased(repo string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lease[repo] > 0
+}
+
+// maxTrashHold bounds how long a leased directory is kept in the trash.
+const maxTrashHold = 10 * time.Minute
+
+// discard moves a directory into the trash and deletes it after Grace, and
+// not before every lease on repo (when repo is not empty) has been released,
+// up to maxTrashHold.
+func (r *Replica) discard(path, repo string) error {
 	trash := filepath.Join(r.Root, trashName)
 	if err := os.MkdirAll(trash, 0o755); err != nil {
 		return err
@@ -163,7 +194,16 @@ func (r *Replica) discard(path string) error {
 		}
 		return err
 	}
-	time.AfterFunc(r.Grace, func() { os.RemoveAll(dst) })
+	deadline := time.Now().Add(maxTrashHold)
+	var try func()
+	try = func() {
+		if repo != "" && r.leased(repo) && time.Now().Before(deadline) {
+			time.AfterFunc(max(r.Grace/4, 10*time.Millisecond), try)
+			return
+		}
+		os.RemoveAll(dst)
+	}
+	time.AfterFunc(r.Grace, try)
 	return nil
 }
 
@@ -301,7 +341,7 @@ func (r *Replica) sync(ctx context.Context, repo string, depth int) (*git.Repo, 
 		r.Log.Warn("verification failed, rebuilding", "repo", repo, "err", err)
 		return r.rebuildFresh(ctx, repo, start)
 	}
-	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver, Refs: len(idx.Refs)}); err != nil {
+	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver, Refs: len(r.validRefs(repo, idx.Refs))}); err != nil {
 		return nil, res, err
 	}
 	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
@@ -378,7 +418,7 @@ func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ve
 	}
 	swapped = true
 	lr = &git.Repo{Dir: dir}
-	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver, Refs: len(idx.Refs)}); err != nil {
+	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver, Refs: len(r.validRefs(repo, idx.Refs))}); err != nil {
 		return nil, res, err
 	}
 	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
@@ -386,14 +426,15 @@ func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ve
 	return lr, res, nil
 }
 
-// swapIn atomically replaces the live directory by tmp. It waits for leases.
+// swapIn atomically replaces the live directory by tmp. It does not wait for
+// leases: the old directory is renamed into the trash (kept until its leases
+// end) and tmp is renamed into place, so a reader sees one complete directory
+// or the other. Callers hold Lock(repo), which orders swaps against each
+// other and against in-place catch-up.
 func (r *Replica) swapIn(repo, tmp string) error {
-	l := r.lifeLock(repo)
-	l.Lock()
-	defer l.Unlock()
 	dir := r.dir(repo)
 	if _, err := os.Lstat(dir); err == nil {
-		if err := r.discard(dir); err != nil {
+		if err := r.discard(dir, repo); err != nil {
 			return err
 		}
 	}
@@ -423,6 +464,13 @@ func (r *Replica) applyEntry(ctx context.Context, lr *git.Repo, repo string, p i
 	if err != nil {
 		return err
 	}
+	// A published entry may carry names no conforming node would accept
+	// today (written by an older version before names were validated). They
+	// can never be materialized (git lists nothing for HEAD, and a name with a
+	// newline is not a ref), so they are skipped, loudly, and the rest of the
+	// entry applies: failing here would stall the replica for good.
+	e.RefUpdates = r.validUpdates(repo, e.RefUpdates)
+	e.RefsAfter = r.validRefs(repo, e.RefsAfter)
 	var tips []string
 	for _, u := range e.RefUpdates {
 		if !wal.IsZero(u.New) {
@@ -480,11 +528,12 @@ func (r *Replica) verify(ctx context.Context, lr *git.Repo, idx *index.Index) er
 	if err != nil {
 		return err
 	}
-	if len(got) != len(idx.Refs) {
-		return fmt.Errorf("ref count: local %d, index %d", len(got), len(idx.Refs))
+	want := r.validRefs("", idx.Refs) // invalid names are never materialized
+	if len(got) != len(want) {
+		return fmt.Errorf("ref count: local %d, index %d", len(got), len(want))
 	}
 	var tips []string
-	for ref, sha := range idx.Refs {
+	for ref, sha := range want {
 		if got[ref] != sha {
 			return fmt.Errorf("ref %s: local %s, index %s", ref, got[ref], sha)
 		}
@@ -494,6 +543,51 @@ func (r *Replica) verify(ctx context.Context, lr *git.Repo, idx *index.Index) er
 		return fmt.Errorf("connectivity: %w", err)
 	}
 	return nil
+}
+
+// validRefs drops entries whose name is not a valid reference name, logging
+// each distinct one once per process.
+func (r *Replica) validRefs(repo string, m map[string]string) map[string]string {
+	ok := true
+	for ref := range m {
+		if wal.ValidRefName(ref) != nil {
+			ok = false
+			break
+		}
+	}
+	if ok {
+		return m
+	}
+	out := make(map[string]string, len(m))
+	for ref, sha := range m {
+		if err := wal.ValidRefName(ref); err != nil {
+			r.warnSkipped(repo, ref, err)
+			continue
+		}
+		out[ref] = sha
+	}
+	return out
+}
+
+func (r *Replica) validUpdates(repo string, us []wal.RefUpdate) []wal.RefUpdate {
+	out := us[:0:0]
+	for _, u := range us {
+		if err := wal.ValidRefName(u.Ref); err != nil {
+			r.warnSkipped(repo, u.Ref, err)
+			continue
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+func (r *Replica) warnSkipped(repo, ref string, err error) {
+	if repo == "" {
+		return
+	}
+	if _, seen := r.warn.LoadOrStore(repo+"\x00"+ref, struct{}{}); !seen {
+		r.Log.Error("skipping published ref with an invalid name (poisoned log entry); it is not materialized", "repo", repo, "ref", fmt.Sprintf("%q", ref), "err", err)
+	}
 }
 
 // Dir returns the local repository path (it may not exist yet).
@@ -514,7 +608,7 @@ func (r *Replica) Evict(repo string) error {
 
 func (r *Replica) removeLocked(repo string) error {
 	_ = os.Remove(r.statePath(repo))
-	err := r.discard(r.dir(repo))
+	err := r.discard(r.dir(repo), repo)
 	r.bump(repo)
 	return err
 }
@@ -545,10 +639,10 @@ func (r *Replica) WipeAll() error {
 		return err
 	}
 	for _, e := range entries {
-		if e.Name() == trashName {
+		if e.Name() == trashName || e.Name() == EmptyName {
 			continue
 		}
-		if err := r.discard(filepath.Join(r.Root, e.Name())); err != nil {
+		if err := r.discard(filepath.Join(r.Root, e.Name()), ""); err != nil {
 			return err
 		}
 	}
