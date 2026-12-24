@@ -1,7 +1,14 @@
 # Halyard demo stack: MinIO, coordinator, three storage nodes, gateway.
 # Gateway: http://localhost:8000   Coordinator API: http://localhost:7000
-# Node admin APIs (test only): n1 :18081, n2 :18082, n3 :18083
+# Node admin APIs: n1 :18081, n2 :18082, n3 :18083 (bound to loopback)
 # MinIO console: http://localhost:9001 (minioadmin / minioadmin)
+#
+# SECURITY: the tokens below are PUBLIC EXAMPLE VALUES from this file. They are
+# fine for a throwaway local demo and must be changed for anything else. Set
+# your own with environment variables (or a .env file) before `docker compose up`:
+#   HALYARD_READ_TOKEN, HALYARD_WRITE_TOKEN, HALYARD_ADMIN_TOKEN
+# The admin token doubles as the services' own credential (DGIT_SERVICE_TOKEN)
+# for heartbeats and coordinator to node calls. See docs/security.md.
 
 x-store-env: &store-env
   DGIT_STORE: s3
@@ -11,6 +18,9 @@ x-store-env: &store-env
   DGIT_S3_ACCESS_KEY: minioadmin
   DGIT_S3_SECRET_KEY: minioadmin
   DGIT_COORDINATOR: http://coordinator:7000
+  # Public example tokens, change them (see the note at the top of this file).
+  DGIT_AUTH_TOKENS: "${HALYARD_READ_TOKEN:-demo-read-token-CHANGE-ME}:read,${HALYARD_WRITE_TOKEN:-demo-write-token-CHANGE-ME}:write,${HALYARD_ADMIN_TOKEN:-demo-admin-token-CHANGE-ME}:admin"
+  DGIT_SERVICE_TOKEN: "${HALYARD_ADMIN_TOKEN:-demo-admin-token-CHANGE-ME}"
 
 x-halyard: &halyard
   build: .
@@ -57,7 +67,7 @@ services:
       minio-init:
         condition: service_completed_successfully
     ports:
-      - "7000:7000"
+      - "127.0.0.1:7000:7000"
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:7000/healthz"]
       interval: 2s
@@ -75,7 +85,7 @@ services:
     volumes:
       - n1-data:/data
     ports:
-      - "18081:8080"
+      - "127.0.0.1:18081:8080"
     healthcheck: &node-health
       test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
       interval: 2s
@@ -91,7 +101,7 @@ services:
     volumes:
       - n2-data:/data
     ports:
-      - "18082:8080"
+      - "127.0.0.1:18082:8080"
     healthcheck: *node-health
 
   n3:
@@ -103,14 +113,16 @@ services:
     volumes:
       - n3-data:/data
     ports:
-      - "18083:8080"
+      - "127.0.0.1:18083:8080"
     healthcheck: *node-health
 
   gateway:
     <<: *halyard
-    command: ["gateway", "--listen", ":8000"]
     environment:
       DGIT_COORDINATOR: http://coordinator:7000
+      DGIT_AUTH_TOKENS: "${HALYARD_READ_TOKEN:-demo-read-token-CHANGE-ME}:read,${HALYARD_WRITE_TOKEN:-demo-write-token-CHANGE-ME}:write,${HALYARD_ADMIN_TOKEN:-demo-admin-token-CHANGE-ME}:admin"
+      DGIT_SERVICE_TOKEN: "${HALYARD_ADMIN_TOKEN:-demo-admin-token-CHANGE-ME}"
+    command: ["gateway", "--listen", ":8000"]
     depends_on:
       n1:
         condition: service_healthy

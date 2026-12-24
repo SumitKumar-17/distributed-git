@@ -36,13 +36,13 @@ Recovery times from the latest run are in `tests/fault-injection/results/latest.
 
 ## Known limitations
 
-- **No authentication or authorization.** A shared network is assumed. The admin API can kill nodes by design and must never be exposed outside a test environment.
+- **Authentication is static and coarse.** Static bearer tokens with read, write and admin roles and optional repository prefixes (`security.md`). No TLS (terminate it in front), no per-user identity, no audit log, no revocation without restart, no brute-force throttling, no ref-level permissions. With `DGIT_AUTH_TOKENS` unset, authentication is off and the admin and fault endpoints are disabled unless `DGIT_ADMIN_ENABLED=1`; the admin API can kill nodes by design and must never be reachable by untrusted clients. Gossip and object store credentials are outside this scheme.
 - **Reads fail closed during an object store outage.** The opt-in stale read mode (design D8) is not implemented.
 - **Compaction retention is not enforced.** `Collect(retention)` accepts any value. A retention shorter than the longest push can delete a staged but unpublished entry which would then be published pointing at a missing object. The default node retention is one hour; the formal model (`formal-verification.md`, if present) examines this weak spot.
 - **Late retry window.** Idempotency by entry id covers the last 256 publications after pointers are merged away. A retry arriving later than that is only caught by the ref-value check.
 - **Rebuilds are not coordinated with in-flight requests.** A repair rebuild (corruption, lost entries) can fail concurrent requests on that node; clients retry. Durability is not affected because publication happens before local apply.
 - **A 304 proves currency, not disk integrity.** Disk corruption is found by the periodic scrub (every 15 anti-entropy ticks by default) or on the next failed apply, not on every read.
 - **Protocol coverage.** Git smart HTTP v0/v1; protocol v2 and partial clone support are being added (`git-compatibility.md`). `HEAD` is fixed to `refs/heads/main`.
-- **Push size.** Pushes are buffered in memory up to `MaxPushBytes` (1 GiB by default).
+- **Push size.** Pushes are buffered in memory on a node up to `MaxPushBytes` (1 GiB by default, enforced after decompression). The gateway caps bodies (256 MiB by default, 413) and spools large ones to disk so that failover can replay them; a push is therefore not forwarded until fully received (`security.md`).
 - **Single index object per repository.** Push rate for one repository is bounded by the CAS round trip; group commit amortizes it, but a single repo cannot scale writes beyond what one object's conditional write rate allows.
 - **Not a security or cost study.** S3 request costs and multi-region behaviour are out of scope.

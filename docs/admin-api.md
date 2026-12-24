@@ -10,6 +10,10 @@ Frozen interface so docker, benchmarks and the dashboard can be built in paralle
 | `DGIT_S3_ENDPOINT` | e.g. `http://minio:9000` |
 | `DGIT_S3_BUCKET`, `DGIT_S3_REGION`, `DGIT_S3_ACCESS_KEY`, `DGIT_S3_SECRET_KEY` | S3 settings (path style addressing) |
 | `DGIT_COORDINATOR` | base URL of the coordinator, e.g. `http://coordinator:7000` |
+| `DGIT_AUTH_TOKENS` | `token:role[:repo-prefix],...` with roles `read`, `write`, `admin`. Enables authentication. See `security.md`. |
+| `DGIT_SERVICE_TOKEN` | credential for service to service calls (heartbeat, coordinator to node, gateway to coordinator); also accepted as an admin token |
+| `DGIT_ADMIN_ENABLED` | `1` serves admin and fault endpoints when no tokens are configured (tests and demos only) |
+| `DGIT_METRICS_TOKEN` | if set, `/metrics` requires it (or an admin token) |
 
 ## Binaries
 
@@ -17,7 +21,11 @@ Frozen interface so docker, benchmarks and the dashboard can be built in paralle
 - `coordinator --listen :7000 --ttl 3s` : node registry and aggregated API.
 - `gateway --listen :8000` : stateless; routes `/{org}/{repo}.git/...` to healthy nodes by rendezvous rank with failover.
 
-## Node admin API (JSON, unauthenticated, test environments only)
+## Authentication
+
+Every admin endpoint below needs `Authorization: Bearer <admin token>` (HTTP Basic with the token as password also works). Without configured tokens the endpoints answer 403 unless `DGIT_ADMIN_ENABLED=1`; with tokens, a missing or bad token is 401 and a non-admin token is 403. The dashboard reads `HALYARD_ADMIN_TOKEN` and sends it as that Bearer header to the coordinator and node endpoints. Git requests need `read` (fetch) or `write` (push). Details, role matrix and limits are in `security.md`.
+
+## Node admin API (JSON, admin role)
 
 - `GET /admin/status` -> `{"name","disabled","repos":[{"repo","applied_seq","etag"}],"stats":{pushes,push_conflicts,push_errors,fetches,syncs,sync_fresh,rebuilds,hints_acted,anti_entropy_runs,lag_last_ns,lag_max_ns,lag_avg_ns},"gossip":{sent,received,dropped,duplicates,stale,malformed,drop_rate,delay_ms}}`
 - `GET /admin/repos/{repo}/index` -> the repository's `index.json` exactly as stored (see `protocol.md`), plus `"etag"`.
@@ -29,14 +37,16 @@ Frozen interface so docker, benchmarks and the dashboard can be built in paralle
 
 ## Coordinator API
 
+`/api/heartbeat`, `/api/overview`, `/api/fault/*` and `/api/rebuild/*` need the admin role when tokens are configured; `/healthz`, `/api/nodes`, `/api/peers` and `/api/placement` are open.
+
 - `GET /api/nodes` -> `[{"name","http_addr","gossip","last_seen","healthy"}]`
 - `GET /api/overview` -> `{"nodes":[...node status each, plus "reachable":bool],"repos":[{"repo","last_seq","frontier_seq","entries","refs","replicas":[{"node","applied_seq","lag_seq"}]}],"store":{"objects","bytes"}}`
 - `GET /api/placement?repo=org/repo&n=3` -> ranked healthy nodes.
-- `POST /api/fault/{node}/{action}` proxies to that node's admin fault API (same actions and query string).
+- `POST /api/fault/{node}/{action}` proxies to that node's admin fault API (same actions and query string). The coordinator authenticates to the node with `DGIT_SERVICE_TOKEN`, or forwards the caller's `Authorization` header when that is unset.
 
 ## Gateway
 
-- Same git smart HTTP surface as a node. `GET /gateway/status` -> recent routing decisions and failovers.
+- Same git smart HTTP surface as a node, with the same authentication; the client's `Authorization` header is passed to the node. `GET /gateway/status` (admin) -> recent routing decisions and failovers, plus `inflight` and `rejected_overload`. Limits: `--max-body` (413), `--max-inflight` (503 with `Retry-After`), `--body-timeout`, `--upstream-timeout`, `--request-timeout`, `--spool-mem`, `--spool-dir`; see `security.md`.
 - `POST /api/repos/{repo}/seed?commits=N` (coordinator) creates a demo repo with N commits through the gateway for the demo UI.
 
 ## Benchmark results
