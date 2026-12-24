@@ -288,10 +288,11 @@ func (r *runner) doRead(w int, slot *Slot, final bool) bool {
 	}
 	ctx, cancel := context.WithTimeout(nctx, r.cfg.OpTimeout)
 	defer cancel()
-	lr, err := n.Fresh(ctx, r.cfg.Repo)
+	lr, release, err := n.Acquire(ctx, r.cfg.Repo)
 	var all map[string]string
 	if err == nil {
 		all, err = lr.Refs(ctx)
+		release()
 	}
 	if err != nil {
 		r.rec.End(op, ResError, err)
@@ -421,7 +422,16 @@ func (r *runner) step(kind Kind, rng *rand.Rand) {
 	case KindWipe:
 		s := r.anySlot(rng)
 		op := r.begin(KindWipe, -1, s.Name)
-		err := cl.WipeDisk(s)
+		var err error
+		viaNode := rng.Intn(2) == 0
+		if n, _, ok := s.Acquire(); ok && viaNode {
+			// The node's own wipe (admin fault): serialized with its requests.
+			op.Info = "node.Wipe"
+			err = n.Wipe()
+		} else {
+			op.Info = "external rename"
+			err = cl.WipeDisk(s)
+		}
 		r.rec.End(op, resOf(err), err)
 	case KindGossip:
 		s := r.anySlot(rng)

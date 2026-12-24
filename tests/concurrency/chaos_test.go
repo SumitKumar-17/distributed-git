@@ -102,11 +102,12 @@ func TestChaosNoFaults(t *testing.T) {
 
 func TestChaosNemesis(t *testing.T) {
 	for _, seed := range seeds([]int64{11, 12}) {
-		// The smoke mix leaves out the disk and process faults (wipe, evict,
-		// scrub, kill, restart) that currently produce findings, see
-		// docs/chaos-testing.md. DGIT_CHAOS_LONG=1 runs the full mix.
-		cfg := chaos.Config{Seed: seed, Workers: 4, OpsPerWorker: 25, Nemesis: true, Mix: map[chaos.Kind]int{
-			chaos.KindFault: 8, chaos.KindHeal: 4, chaos.KindGossip: 4, chaos.KindCompact: 8, chaos.KindCollect: 4}}
+		// The smoke mix is the full fault mix (store, gossip, compaction,
+		// Collect, wipe, evict, scrub, kill, restart) at a small size. The
+		// disk and process faults used to be excluded because they exposed
+		// the findings fixed in docs/chaos-testing.md; they are the
+		// regression guard for those fixes now.
+		cfg := chaos.Config{Seed: seed, Workers: 4, OpsPerWorker: 25, Nemesis: true, Mix: chaos.DefaultMix}
 		if long() {
 			cfg.OpsPerWorker = 200
 			cfg.Workers = 6
