@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,4 +214,66 @@ func (r *Repo) PackRange(ctx context.Context, tips, excl []string) ([]byte, erro
 		return nil, &Error{Args: []string{"pack-objects"}, Stderr: errb.String(), Err: err}
 	}
 	return out.Bytes(), nil
+}
+
+// Intact is a stat-only check that the directory still has the three things
+// git needs to recognise a bare repository: HEAD, objects/ and refs/. It does
+// not spawn a process.
+func (r *Repo) Intact() bool {
+	if st, err := os.Stat(filepath.Join(r.Dir, "HEAD")); err != nil || st.IsDir() {
+		return false
+	}
+	for _, d := range []string{"objects", "refs"} {
+		if st, err := os.Stat(filepath.Join(r.Dir, d)); err != nil || !st.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// HasAnyRef reports whether at least one ref exists, without spawning git: a
+// loose ref file under refs/ or an entry in packed-refs. It stops at the
+// first hit, so it is a handful of stat calls for a healthy repository.
+func (r *Repo) HasAnyRef() bool {
+	found := false
+	filepath.WalkDir(filepath.Join(r.Dir, "refs"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !strings.HasSuffix(p, ".lock") {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if found {
+		return true
+	}
+	if b, err := os.ReadFile(filepath.Join(r.Dir, "packed-refs")); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if l != "" && l[0] != '#' && l[0] != '^' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HasAnyObjects reports whether the object database holds at least one pack
+// or loose object directory (a directory listing, no process).
+func (r *Repo) HasAnyObjects() bool {
+	if f, err := os.Open(filepath.Join(r.Dir, "objects", "pack")); err == nil {
+		names, _ := f.Readdirnames(1)
+		f.Close()
+		if len(names) > 0 {
+			return true
+		}
+	}
+	m, err := os.ReadDir(filepath.Join(r.Dir, "objects"))
+	if err != nil {
+		return false
+	}
+	for _, e := range m {
+		if e.IsDir() && len(e.Name()) == 2 {
+			return true
+		}
+	}
+	return false
 }

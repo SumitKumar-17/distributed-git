@@ -15,8 +15,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SumitKumar-17/distributed-git/internal/git"
@@ -30,14 +33,43 @@ type Replica struct {
 	Root  string // local directory holding <repo>.git and <repo>.state.json
 	Log   *slog.Logger
 
-	mu    sync.Mutex
+	// Hook, if set, is called at named points of a rebuild. Tests use it to
+	// act at a precise moment; it must not call back into the Replica.
+	Hook func(stage string)
+	// Grace is how long a replaced or evicted repository directory stays on
+	// disk (renamed into Root/.trash) before it is deleted, so that a git
+	// process that already started on it can finish against an intact copy.
+	// Default 3s.
+	Grace time.Duration
+
+	mu    sync.Mutex // guards the maps below
 	locks map[string]*sync.Mutex
+	life  map[string]*sync.RWMutex
+	gen   map[string]uint64
+	seq   atomic.Uint64
+}
+
+// ErrBusy is returned by Evict when a lease is held on the repository.
+var ErrBusy = errors.New("materializer: repository is in use")
+
+const trashName = ".trash"
+
+var tmpRe = regexp.MustCompile(`\.git\.new-\d+$`)
+
+func (r *Replica) hook(stage string) {
+	if r.Hook != nil {
+		r.Hook(stage)
+	}
 }
 
 // State is the replica's durable bookkeeping for one repository.
 type State struct {
 	AppliedSeq uint64          `json:"applied_seq"`
 	ETag       storage.Version `json:"etag"`
+	// Refs is the number of refs the index had when the replica last
+	// verified. It lets the 304 fast path notice a repository that lost its
+	// refs without running git (zero means unknown).
+	Refs int `json:"refs,omitempty"`
 }
 
 type SyncResult struct {
@@ -56,7 +88,83 @@ func New(st storage.Store, root string, log *slog.Logger) *Replica {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Replica{Store: st, Root: root, Log: log, locks: map[string]*sync.Mutex{}}
+	r := &Replica{Store: st, Root: root, Log: log, Grace: 3 * time.Second,
+		locks: map[string]*sync.Mutex{}, life: map[string]*sync.RWMutex{}, gen: map[string]uint64{}}
+	r.sweep()
+	return r
+}
+
+// sweep removes residue of a previous process: trashed directories and
+// half-built rebuild directories. Nothing in them is ever referenced.
+func (r *Replica) sweep() {
+	_ = os.RemoveAll(filepath.Join(r.Root, trashName))
+	filepath.WalkDir(r.Root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		if tmpRe.MatchString(p) {
+			os.RemoveAll(p)
+			return filepath.SkipDir
+		}
+		if strings.HasSuffix(p, ".git") {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+}
+
+func (r *Replica) lifeLock(repo string) *sync.RWMutex {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l, ok := r.life[repo]
+	if !ok {
+		l = &sync.RWMutex{}
+		r.life[repo] = l
+	}
+	return l
+}
+
+// Gen is the repository's replacement generation. It changes whenever the
+// directory is swapped for a rebuilt one, evicted or wiped.
+func (r *Replica) Gen(repo string) uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.gen[repo]
+}
+
+func (r *Replica) bump(repo string) {
+	r.mu.Lock()
+	r.gen[repo]++
+	r.mu.Unlock()
+}
+
+// RLock takes a shared lease on the repository directory and returns the
+// release. While any lease is held the directory is neither replaced nor
+// removed (rebuild swaps, eviction and wipe wait or give up), so a request
+// can run several git processes against one stable directory. In-place
+// catch-up (applying entries) is not blocked by leases. A lease holder must
+// not call Sync, Rebuild or Lock while holding it.
+func (r *Replica) RLock(repo string) func() {
+	l := r.lifeLock(repo)
+	l.RLock()
+	return l.RUnlock
+}
+
+// discard moves a directory into the trash and deletes it after Grace.
+func (r *Replica) discard(path string) error {
+	trash := filepath.Join(r.Root, trashName)
+	if err := os.MkdirAll(trash, 0o755); err != nil {
+		return err
+	}
+	dst := filepath.Join(trash, fmt.Sprintf("%d-%d", time.Now().UnixNano(), r.seq.Add(1)))
+	if err := os.Rename(path, dst); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	time.AfterFunc(r.Grace, func() { os.RemoveAll(dst) })
+	return nil
 }
 
 // Lock serializes local mutation of one repository and returns the unlock.
@@ -120,8 +228,11 @@ func (r *Replica) sync(ctx context.Context, repo string, depth int) (*git.Repo, 
 	res := SyncResult{}
 	lr, err := git.Open(r.dir(repo))
 	st := r.LoadState(repo)
+	if err == nil && !lr.Intact() {
+		err = errors.New("repository directory is damaged")
+	}
 	if err != nil {
-		st = State{} // no local repo means any recorded state is meaningless
+		st = State{} // no usable local repo means any recorded state is meaningless
 		lr = nil
 	}
 	if lr == nil {
@@ -137,6 +248,14 @@ func (r *Replica) sync(ctx context.Context, repo string, depth int) (*git.Repo, 
 		return nil, res, err
 	}
 	if nm {
+		// A 304 proves the replica is current, not that its disk is intact.
+		// A stat-level check catches a repository that lost its refs or
+		// objects (half-removed by a disk fault or an external process)
+		// without running git on the hot path.
+		if st.Refs > 0 && (!lr.HasAnyRef() || !lr.HasAnyObjects()) {
+			r.Log.Warn("replica current but its refs or objects vanished, rebuilding", "repo", repo, "applied", st.AppliedSeq)
+			return r.rebuildFresh(ctx, repo, start)
+		}
 		res.Fresh, res.Seq, res.Duration = true, st.AppliedSeq, time.Since(start)
 		return lr, res, nil
 	}
@@ -182,14 +301,15 @@ func (r *Replica) sync(ctx context.Context, repo string, depth int) (*git.Repo, 
 		r.Log.Warn("verification failed, rebuilding", "repo", repo, "err", err)
 		return r.rebuildFresh(ctx, repo, start)
 	}
-	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver}); err != nil {
+	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver, Refs: len(idx.Refs)}); err != nil {
 		return nil, res, err
 	}
 	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
 	return lr, res, nil
 }
 
-// Rebuild deletes the local repository and reconstructs it from object
+// Rebuild replaces the local repository by one reconstructed from object
+// storage alone. The deletion of the old the local repository and reconstructs it from object
 // storage alone.
 func (r *Replica) Rebuild(ctx context.Context, repo string) (*git.Repo, SyncResult, error) {
 	return r.rebuildFresh(ctx, repo, time.Now())
@@ -215,14 +335,26 @@ func (r *Replica) rebuildFresh(ctx context.Context, repo string, start time.Time
 
 func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ver storage.Version, start time.Time) (*git.Repo, SyncResult, error) {
 	res := SyncResult{Rebuilt: true}
+	// The recorded state no longer describes what is on disk once a rebuild
+	// starts; if the rebuild fails the next Sync must not trust it.
 	_ = os.Remove(r.statePath(repo))
-	if err := os.RemoveAll(r.dir(repo)); err != nil {
-		return nil, res, err
-	}
-	lr, err := git.Init(ctx, r.dir(repo))
+	// Build next to the live directory and swap it in atomically, so a
+	// concurrent reader sees the old complete repository or the new complete
+	// one, never an emptied or half-replayed directory.
+	dir := r.dir(repo)
+	tmp := fmt.Sprintf("%s.new-%d", dir, r.seq.Add(1))
+	_ = os.RemoveAll(tmp)
+	swapped := false
+	defer func() {
+		if !swapped {
+			os.RemoveAll(tmp)
+		}
+	}()
+	lr, err := git.Init(ctx, tmp)
 	if err != nil {
 		return nil, res, err
 	}
+	r.hook("rebuild:init")
 	var applied uint64
 	for _, p := range idx.Entries {
 		if p.Seq <= applied {
@@ -240,12 +372,36 @@ func (r *Replica) rebuild(ctx context.Context, repo string, idx *index.Index, ve
 	if err := r.verify(ctx, lr, idx); err != nil {
 		return nil, res, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
-	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver}); err != nil {
+	r.hook("rebuild:built")
+	if err := r.swapIn(repo, tmp); err != nil {
+		return nil, res, err
+	}
+	swapped = true
+	lr = &git.Repo{Dir: dir}
+	if err := r.saveState(repo, State{AppliedSeq: idx.LastSeq, ETag: ver, Refs: len(idx.Refs)}); err != nil {
 		return nil, res, err
 	}
 	res.Seq, res.Duration, res.PublishedAt = idx.LastSeq, time.Since(start), idx.UpdatedAt
 	r.Log.Info("repository materialized", "repo", repo, "seq", idx.LastSeq, "entries", res.Applied, "ms", res.Duration.Milliseconds())
 	return lr, res, nil
+}
+
+// swapIn atomically replaces the live directory by tmp. It waits for leases.
+func (r *Replica) swapIn(repo, tmp string) error {
+	l := r.lifeLock(repo)
+	l.Lock()
+	defer l.Unlock()
+	dir := r.dir(repo)
+	if _, err := os.Lstat(dir); err == nil {
+		if err := r.discard(dir); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		return err
+	}
+	r.bump(repo)
+	return nil
 }
 
 func (r *Replica) ingestPack(ctx context.Context, lr *git.Repo, p *wal.PackRef) error {
@@ -343,10 +499,60 @@ func (r *Replica) verify(ctx context.Context, lr *git.Repo, idx *index.Index) er
 // Dir returns the local repository path (it may not exist yet).
 func (r *Replica) Dir(repo string) string { return r.dir(repo) }
 
-// Evict removes the local copy; it is rebuilt on next use.
+// Evict removes the local copy; it is rebuilt on next use. The directory is
+// renamed away atomically (and deleted after Grace), so a concurrent reader
+// sees the whole repository or none of it. It returns ErrBusy without doing
+// anything when a lease is held. Callers must hold Lock(repo).
 func (r *Replica) Evict(repo string) error {
+	l := r.lifeLock(repo)
+	if !l.TryLock() {
+		return ErrBusy
+	}
+	defer l.Unlock()
+	return r.removeLocked(repo)
+}
+
+func (r *Replica) removeLocked(repo string) error {
 	_ = os.Remove(r.statePath(repo))
-	return os.RemoveAll(r.dir(repo))
+	err := r.discard(r.dir(repo))
+	r.bump(repo)
+	return err
+}
+
+// WipeAll removes every local repository, as if the disk was lost, safely
+// against concurrent requests: it takes every known repository's lock and
+// waits for leases, then renames each top level entry into the trash. Readers
+// that already started finish against the trashed copy; later requests find
+// nothing and rebuild from object storage.
+func (r *Replica) WipeAll() error {
+	r.mu.Lock()
+	var names []string
+	for n := range r.locks {
+		names = append(names, n)
+	}
+	r.mu.Unlock()
+	sort.Strings(names)
+	for _, n := range names {
+		unlock := r.Lock(n)
+		defer unlock()
+		l := r.lifeLock(n)
+		l.Lock()
+		defer l.Unlock()
+		defer r.bump(n)
+	}
+	entries, err := os.ReadDir(r.Root)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Name() == trashName {
+			continue
+		}
+		if err := r.discard(filepath.Join(r.Root, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var _ = strings.TrimSpace
@@ -356,7 +562,7 @@ var _ = strings.TrimSpace
 // damaged repository. Callers must hold Lock(repo).
 func (r *Replica) Check(ctx context.Context, repo string) (bool, error) {
 	lr, err := git.Open(r.dir(repo))
-	if err != nil {
+	if err != nil || !lr.Intact() {
 		return false, nil
 	}
 	idx, _, err := index.Load(ctx, r.Store, repo)

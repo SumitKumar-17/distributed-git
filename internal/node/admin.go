@@ -3,7 +3,6 @@ package node
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +39,7 @@ func (n *Node) Status() Status {
 	}
 	st.Stats = map[string]any{
 		"pushes": s.Pushes.Load(), "push_conflicts": s.PushConflicts.Load(), "push_errors": s.PushErrors.Load(),
-		"fetches": s.Fetches.Load(), "syncs": s.Syncs.Load(), "sync_fresh": s.Fresh.Load(), "rebuilds": s.Rebuilds.Load(),
+		"fetches": s.Fetches.Load(), "syncs": s.Syncs.Load(), "sync_fresh": s.Fresh.Load(), "rebuilds": s.Rebuilds.Load(), "push_retries": s.PushRetries.Load(),
 		"batches": n.Refs.Batches.Load(), "batched_entries": n.Refs.BatchedEntries.Load(), "evictions": s.Evictions.Load(), "scrub_repairs": s.ScrubRepairs.Load(), "compactions": s.Compactions.Load(), "compaction_errors": s.CompactionErrors.Load(), "compact_ns": s.CompactNanos.Load(),
 		"hints_acted": s.HintsActed.Load(), "anti_entropy_runs": s.AntiEntropyRuns.Load(),
 		"push_p50_s": n.Lat.Push.Quantile(0.5), "push_p99_s": n.Lat.Push.Quantile(0.99), "persist_p50_s": n.Lat.Stage.Quantile(0.5), "publish_p50_s": n.Lat.Publish.Quantile(0.5),
@@ -59,18 +58,25 @@ func (n *Node) Status() Status {
 }
 
 // Wipe deletes every local repository, simulating total local disk loss.
+//
+// Semantics under concurrent requests: Wipe is serialized with catch-up,
+// scrub, eviction and rebuild of every repository this node has touched (it
+// takes their locks) and waits for request leases (see Acquire). Each
+// repository then disappears atomically (renamed into a trash directory that
+// is deleted after Replica.Grace), so a request is never answered from a
+// half-deleted repository. A request that already started a git process
+// finishes against the trashed copy; a request that starts later finds no
+// repository and rebuilds it from object storage. A push that was between
+// preparing its local ref transaction and committing it loses only that local
+// application (the published log is the source of truth, the next catch-up
+// reapplies it). An unleased reader holding a stale handle gets an error, not
+// an empty answer.
 func (n *Node) Wipe() error {
-	for _, r := range n.Repos() {
-		n.known.Delete(r)
-	}
-	entries, err := os.ReadDir(n.Cfg.DataDir)
-	if err != nil {
+	if err := n.Replica.WipeAll(); err != nil {
 		return err
 	}
-	for _, e := range entries {
-		if err := os.RemoveAll(n.Cfg.DataDir + "/" + e.Name()); err != nil {
-			return err
-		}
+	for _, r := range n.Repos() {
+		n.known.Delete(r)
 	}
 	return nil
 }
