@@ -39,7 +39,10 @@
 // Collect refuses a retention below MinRetention (a multiple of that
 // deadline), so an object old enough to be collected can no longer be
 // published by a conforming client. The remaining assumption is bounded clock
-// skew between clients and collectors, small against MinRetention.
+// skew between clients and collectors, small against MinRetention. It is
+// narrowed to one round trip by the pre-CAS existence check (refs.Manager
+// enables index.Options.VerifyStaged by default; merge does the same check for
+// its own entry and pack).
 package compaction
 
 import (
@@ -314,6 +317,18 @@ func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i,
 	if maxAge == 0 {
 		maxAge = index.DefaultMaxStageAge
 	}
+	// Same defense as index.Options.VerifyStaged for pushes: with a skewed
+	// clock another collector may already have deleted our staged objects.
+	for _, k := range []string{ekey, packKey(e)} {
+		if k == "" {
+			continue
+		}
+		if ok, err := index.Exists(ctx, c.Store, k); err != nil {
+			return false, 0, err
+		} else if !ok {
+			return false, 0, nil // collected under us: a later round merges again
+		}
+	}
 	for attempt := 1; attempt <= 64; attempt++ {
 		if time.Since(at.Stamp) > maxAge {
 			return false, 0, nil // past the publish deadline: Collect may take it; a later round merges again
@@ -363,6 +378,13 @@ func (c *Compactor) merge(ctx context.Context, repo string, idx *index.Index, i,
 		}
 	}
 	return false, 0, index.ErrTooManyRetries
+}
+
+func packKey(e *wal.Entry) string {
+	if e.Pack == nil {
+		return ""
+	}
+	return e.Pack.Key
 }
 
 // Collect deletes WAL entries and packs that the index no longer references

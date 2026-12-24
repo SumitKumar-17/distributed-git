@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -314,4 +315,42 @@ func TestCompactionMergesRefOnlyPushes(t *testing.T) {
 		t.Fatalf("ref-only pushes not compacted: %d pointers", len(idx.Entries))
 	}
 	assertRebuilds(t, st, e.head)
+}
+
+// dropStore deletes every uploaded entry object right after the upload,
+// modelling a collector that took the merge's staged objects (clock skew).
+type dropStore struct {
+	storage.Store
+	drop bool
+}
+
+func (d *dropStore) Put(ctx context.Context, key string, data []byte) (storage.Version, error) {
+	v, err := d.Store.Put(ctx, key, data)
+	if err == nil && d.drop && strings.Contains(key, "/wal/cmp-") {
+		_ = d.Store.Delete(ctx, key)
+	}
+	return v, err
+}
+
+func TestMergeRefusesToPublishCollectedEntry(t *testing.T) {
+	ctx := context.Background()
+	mem := storage.NewMemory()
+	ds := &dropStore{Store: mem}
+	e := newEnv(t, mem)
+	for i := 0; i < 6; i++ {
+		if err := e.push(fmt.Sprint("c", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ds.drop = true
+	c := e.compactor(t, ds)
+	res, err := c.Compact(ctx, "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, _, _ := index.Load(ctx, mem, "o/r")
+	if res.Merges != 0 || len(idx.Entries) != 6 {
+		t.Fatalf("merged a collected entry: merges=%d pointers=%d", res.Merges, len(idx.Entries))
+	}
+	assertRebuilds(t, mem, e.head)
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"sync"
 	"time"
 
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
@@ -149,6 +150,9 @@ func (ix *Index) hasID(id string) (uint64, bool) {
 
 // CheckRefs validates expected old values against current refs.
 func (ix *Index) CheckRefs(updates []wal.RefUpdate) error {
+	if err := wal.ValidateRefNames(updates); err != nil {
+		return err
+	}
 	for _, u := range updates {
 		cur := ix.Refs[u.Ref]
 		if wal.IsZero(cur) && wal.IsZero(u.Old) {
@@ -181,10 +185,12 @@ type Options struct {
 	MaxStageAge time.Duration
 	// VerifyStaged makes every publication confirm, right before the CAS,
 	// that the entry object and its pack still exist (one LIST per distinct
-	// key, once per entry per call). It is defense in depth against objects
-	// removed by something other than a conforming Collect (operator error,
-	// bucket lifecycle rules). Default off: the deadline plus attempt unique
-	// keys already make a conforming Collect harmless, see docs/protocol.md.
+	// key, issued concurrently, cached across CAS retries of one call). It
+	// narrows the unbounded-clock-skew hole of the deadline argument: a
+	// publisher whose clock is far behind a collector's can pass its own age
+	// check after the collector deleted its objects. The check leaves only the
+	// window between the LIST and the CAS. Zero value off here so low level
+	// callers choose; refs.Manager turns it on by default.
 	VerifyStaged bool
 }
 
@@ -266,6 +272,30 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 		results := make([]BatchResult, len(entries))
 		accepted := 0
 		inBatch := map[string]uint64{}
+		var missing map[string]bool
+		if opt.VerifyStaged {
+			var need []*wal.Entry
+			for _, e := range entries {
+				if _, dup := next.hasID(e.ID); dup {
+					continue
+				}
+				if opt.MaxStageAge > 0 && !e.CreatedAt.IsZero() && time.Since(e.CreatedAt) > opt.MaxStageAge {
+					continue
+				}
+				need = append(need, e)
+			}
+			var err error
+			if missing, err = verifyStaged(ctx, st, need, verified); err != nil {
+				if !retryable(err) {
+					return nil, err
+				}
+				lastErr = err
+				if err := backoff(ctx, opt, attempt); err != nil {
+					return nil, err
+				}
+				continue
+			}
+		}
 		for i, e := range entries {
 			if seq, dup := next.hasID(e.ID); dup {
 				results[i] = BatchResult{Result: &Result{Seq: seq, Duplicate: true, Attempts: attempt}}
@@ -279,20 +309,9 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 				results[i] = BatchResult{Err: ErrStageExpired}
 				continue
 			}
-			if opt.VerifyStaged {
-				ok, err := verifyStaged(ctx, st, e, verified)
-				if err != nil {
-					if !retryable(err) {
-						return nil, err
-					}
-					lastErr = err
-					results = nil
-					break
-				}
-				if !ok {
-					results[i] = BatchResult{Err: ErrStagedMissing}
-					continue
-				}
+			if opt.VerifyStaged && missing[e.ID] {
+				results[i] = BatchResult{Err: ErrStagedMissing}
+				continue
 			}
 			if err := next.CheckRefs(e.RefUpdates); err != nil {
 				results[i] = BatchResult{Err: err}
@@ -315,12 +334,6 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 			inBatch[e.ID] = next.LastSeq
 			results[i] = BatchResult{Result: &Result{Seq: next.LastSeq, Attempts: attempt}}
 			accepted++
-		}
-		if results == nil { // transient error while verifying: retry the attempt
-			if err := backoff(ctx, opt, attempt); err != nil {
-				return nil, err
-			}
-			continue
 		}
 		if n := len(next.RecentIDs); n > maxRecentID {
 			next.RecentIDs = next.RecentIDs[n-maxRecentID:]
@@ -359,25 +372,62 @@ func PublishBatch(ctx context.Context, st storage.Store, entries []*wal.Entry, o
 	return nil, fmt.Errorf("%w (last error: %v)", ErrTooManyRetries, lastErr)
 }
 
-// verifyStaged checks the entry object and its pack, caching positive answers
-// for the duration of one PublishBatch call (objects are immutable and the
-// deadline bounds how long the cache can be trusted).
-func verifyStaged(ctx context.Context, st storage.Store, e *wal.Entry, cache map[string]bool) (bool, error) {
-	keys := []string{e.StoredKey()}
-	if e.Pack != nil {
-		keys = append(keys, e.Pack.Key)
-	}
-	for _, k := range keys {
-		if cache[k] {
-			continue
+// Exists reports whether key is present, using one LIST (no data transfer).
+func Exists(ctx context.Context, st storage.Store, key string) (bool, error) {
+	return exists(ctx, st, key)
+}
+
+// verifyStaged checks the entry object and pack of every entry, all distinct
+// keys concurrently (one round trip of latency for the batch), and returns the
+// ids of entries with a missing object. Positive answers are cached for the
+// duration of one PublishBatch call (objects are immutable and the deadline
+// bounds how long the cache can be trusted).
+func verifyStaged(ctx context.Context, st storage.Store, es []*wal.Entry, cache map[string]bool) (map[string]bool, error) {
+	var keys []string
+	seen := map[string]bool{}
+	for _, e := range es {
+		ks := []string{e.StoredKey()}
+		if e.Pack != nil {
+			ks = append(ks, e.Pack.Key)
 		}
-		ok, err := exists(ctx, st, k)
-		if err != nil || !ok {
-			return false, err
+		for _, k := range ks {
+			if !cache[k] && !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
 		}
-		cache[k] = true
 	}
-	return true, nil
+	found := make([]bool, len(keys))
+	errs := make([]error, len(keys))
+	sem := make(chan struct{}, 16)
+	var wg sync.WaitGroup
+	for i, k := range keys {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			found[i], errs[i] = exists(ctx, st, k)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	for i, k := range keys {
+		if found[i] {
+			cache[k] = true
+		}
+	}
+	missing := map[string]bool{}
+	for _, e := range es {
+		if !cache[e.StoredKey()] || (e.Pack != nil && !cache[e.Pack.Key]) {
+			missing[e.ID] = true
+		}
+	}
+	return missing, nil
 }
 
 func retryable(err error) bool {

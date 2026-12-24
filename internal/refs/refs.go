@@ -21,6 +21,11 @@ type Manager struct {
 	Store storage.Store
 	Node  string
 	Index index.Options
+	// NoVerifyStaged opts out of the pre-CAS existence check of the staged
+	// entry and pack (index.Options.VerifyStaged), which is on by default. It
+	// saves 2 concurrent LIST calls per push and gives up protection against a
+	// publisher clock far behind a collector's, see docs/protocol.md.
+	NoVerifyStaged bool
 	// NoBatch disables group commit (every publication does its own CAS).
 	NoBatch bool
 	// MaxBatch caps entries per CAS (default 64).
@@ -51,7 +56,28 @@ type Request struct {
 // index CAS succeeded, which is the acknowledgement point. On a stale
 // expected-old value it returns *index.RefConflict and nothing is published
 // (the staged objects become garbage for the sweeper).
+//
+// If the staged entry is past its publish deadline (index.ErrStageExpired, a
+// slow batch) or its objects vanished (index.ErrStagedMissing, collected by a
+// collector with a skewed clock), Commit stages the push again once under a
+// fresh attempt key; the pack is still in memory. A second failure is returned.
 func (m *Manager) Commit(ctx context.Context, r Request) (*index.Result, error) {
+	res, err := m.commitOnce(ctx, r)
+	if errors.Is(err, index.ErrStageExpired) || errors.Is(err, index.ErrStagedMissing) {
+		res, err = m.commitOnce(ctx, r)
+	}
+	return res, err
+}
+
+// options returns the index options with the manager defaults applied.
+func (m *Manager) options() index.Options {
+	opt := m.Index
+	opt.Node = m.Node
+	opt.VerifyStaged = opt.VerifyStaged || !m.NoVerifyStaged
+	return opt
+}
+
+func (m *Manager) commitOnce(ctx context.Context, r Request) (*index.Result, error) {
 	t0 := time.Now()
 	e, err := wal.Stage(ctx, m.Store, r.Repo, r.ID, m.Node, r.Pack, r.Updates)
 	if err != nil {
@@ -64,10 +90,8 @@ func (m *Manager) Commit(ctx context.Context, r Request) (*index.Result, error) 
 		t1 := time.Now()
 		defer func() { m.OnPublish(time.Since(t1)) }()
 	}
-	opt := m.Index
-	opt.Node = m.Node
 	if m.NoBatch {
-		return index.Publish(ctx, m.Store, e, opt)
+		return index.Publish(ctx, m.Store, e, m.options())
 	}
 	return m.batcher(r.Repo).submit(ctx, e)
 }
@@ -148,8 +172,7 @@ func (b *batcher) run() {
 		for i, it := range batch {
 			entries[i] = it.e
 		}
-		opt := b.m.Index
-		opt.Node = b.m.Node
+		opt := b.m.options()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		rs, err := index.PublishBatch(ctx, b.m.Store, entries, opt)
 		cancel()
