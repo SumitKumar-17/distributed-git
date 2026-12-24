@@ -19,6 +19,11 @@ type Result struct {
 	Scaling       *Scaling     `json:"scaling,omitempty"`
 	GroupCommit   *GroupCommit `json:"group_commit,omitempty"`
 	Notes         []string     `json:"notes"`
+	// Partial is true while a run is in progress or when it was cut short
+	// (interrupt or time budget). A partial file is valid JSON and holds every
+	// point finished so far; points not reached carry a skipped reason.
+	Partial       bool   `json:"partial,omitempty"`
+	PartialReason string `json:"partial_reason,omitempty"`
 }
 
 type Meta struct {

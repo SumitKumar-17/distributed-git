@@ -62,7 +62,12 @@ func collectMeta(repoRoot, workdir string) Meta {
 	st := cmdOut(repoRoot, "git", "status", "--porcelain")
 	for _, l := range strings.Split(st, "\n") {
 		if len(l) > 3 {
-			m.GitDirtyPaths = append(m.GitDirtyPaths, strings.TrimSpace(l[2:]))
+			p := strings.TrimSpace(l[2:])
+			// Our own outputs (results written by earlier steps of a run, scratch) do not make the code under test dirty.
+			if strings.HasPrefix(p, "benchmarks/results") || strings.HasPrefix(p, "benchmarks/.work") {
+				continue
+			}
+			m.GitDirtyPaths = append(m.GitDirtyPaths, p)
 		}
 	}
 	m.GitDirty = len(m.GitDirtyPaths) > 0

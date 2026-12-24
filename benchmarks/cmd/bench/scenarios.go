@@ -432,7 +432,7 @@ func compactionScenario(c *runCfg, src string, entries int) (ScenarioRun, error)
 			}
 			return map[string]float64{
 				"compact_ms": ms(res.Duration), "merges": float64(res.Merges), "pointers_merged": float64(res.Merged),
-				"merged_pack_mb": mb(res.PackBytes), "frontier_seq": float64(res.FrontierSeq),
+				"merged_pack_mb": mb(res.PackBytes), "frontier_seq": float64(res.FrontierSeq), "compact_skipped": b2f(res.Skipped),
 				"entries_before": float64(len(idx0.Entries)), "entries_after": float64(len(idx1.Entries)),
 				"restore_before_ms": before, "restore_after_ms": after,
 				"restore_before_down_mb": beforeMB, "restore_after_down_mb": afterMB,
@@ -447,8 +447,8 @@ func compactionScenario(c *runCfg, src string, entries int) (ScenarioRun, error)
 		}
 	}
 	return mkScenario(fmt.Sprintf("compaction-%d-entries", entries), "halyard",
-		map[string]any{"wal_entries": entries, "min_merge": 4, "base_bytes": 4096, "backend": c.backendName()}, false, reps, c.seed,
-		"Compactor.Compact (geometric merging recorded in the WAL) over a repo of single-push entries. restore_* is Replica.Rebuild from object storage after deleting the local repo, before and after compaction."), nil
+		map[string]any{"wal_entries": entries, "min_merge": 4, "suffix_ratio": 1.0 / 3, "rule": "suffix ratio (D15), size tiers removed", "backend": c.backendName()}, false, reps, c.seed,
+		"Compactor.Compact (suffix ratio merge rule recorded in the WAL, defaults MinMerge 4 and Ratio 1/3) over a repo of single-push entries. restore_* is Replica.Rebuild from object storage after deleting the local repo, before and after compaction."), nil
 }
 
 func compactionStatus(c *runCfg, src string, entries []int) CompactionRes {
@@ -461,4 +461,11 @@ func compactionStatus(c *runCfg, src string, entries []int) CompactionRes {
 		out.Runs = append(out.Runs, s)
 	}
 	return out
+}
+
+func b2f(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }

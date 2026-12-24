@@ -5,12 +5,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -73,7 +76,11 @@ func main() {
 		chartsOut  = flag.String("charts-out", "", "chart directory (default <out>/charts)")
 		experiment = flag.String("experiment", "workloads", "workloads (the matrix and scenarios) or scaling (replica scaling study)")
 		scaleReps  = flag.String("scale-replicas", "", "scaling: replica counts (default quick 1,2,4; full 1,2,3,4,6,8)")
-		gcWriters  = flag.String("gc-writers", "", "groupcommit: concurrent writer counts (default 1,4,16,64)")
+		gcWriters  = flag.String("gc-writers", "", "groupcommit: concurrent writer counts (default quick 1,4,16; full 1,4,16,64)")
+		gcBudget   = flag.Duration("gc-budget", 0, "groupcommit: total time budget; remaining points are skipped and the file is marked partial (default quick 20m, full 90m)")
+		gcGrace    = flag.Duration("gc-grace", 20*time.Second, "groupcommit: after the window ends, git pushes still running are killed after this long")
+		validate   = flag.String("validate", "", "do not benchmark; validate this result JSON (schema, environment fields, load policy) and exit non-zero on problems")
+		allowPart  = flag.Bool("allow-partial", false, "with -validate: accept a partial result or skipped points")
 		scaleLow   = flag.Duration("scale-put-low", 5*time.Millisecond, "scaling: SIMULATED low PUT latency model")
 		scaleHigh  = flag.Duration("scale-put-high", 40*time.Millisecond, "scaling: SIMULATED high PUT latency model")
 		scaleSync  = flag.Duration("scale-sync-latency", 0, "scaling: optional SIMULATED one-way replica latency for an extra sync-replica series")
@@ -84,6 +91,9 @@ func main() {
 	flag.Parse()
 	if *chartsOut == "" {
 		*chartsOut = filepath.Join(*out, "charts")
+	}
+	if *validate != "" {
+		os.Exit(validateMain(*validate, *allowPart))
 	}
 	if *chartsOf != "" {
 		if err := renderFromFile(*chartsOf, *chartsOut); err != nil {
@@ -129,11 +139,7 @@ func main() {
 		os.Exit(2)
 	}
 	if *experiment == "groupcommit" {
-		runGroupCommitMain(c, *name, *out, *chartsOut, *scaleLow, *scaleHigh, *scaleWin, *scaleWarm, *gcWriters)
-		return
-	}
-	if *experiment == "groupcommit" {
-		runGroupCommitMain(c, *name, *out, *chartsOut, *scaleLow, *scaleHigh, *scaleWin, *scaleWarm, *gcWriters)
+		runGroupCommitMain(c, *name, *out, *chartsOut, *scaleLow, *scaleHigh, *scaleWin, *scaleWarm, *gcWriters, *gcBudget, *gcGrace)
 		return
 	}
 	if *experiment == "scaling" {
@@ -202,10 +208,10 @@ func runScalingMain(c *runCfg, name, out, chartsOut, reps string, low, high, syn
 	}
 }
 
-func runGroupCommitMain(c *runCfg, name, out, chartsOut string, low, high, win, warm time.Duration, writers string) {
+func runGroupCommitMain(c *runCfg, name, out, chartsOut string, low, high, win, warm time.Duration, writers string, budget, grace time.Duration) {
 	q := c.profile == "quick"
 	if writers == "" {
-		writers = "1,4,16,64"
+		writers = map[bool]string{true: "1,4,16", false: "1,4,16,64"}[q]
 	}
 	ws, err := parseInts(writers)
 	if err != nil {
@@ -215,18 +221,26 @@ func runGroupCommitMain(c *runCfg, name, out, chartsOut string, low, high, win, 
 	if win == 0 {
 		win = map[bool]time.Duration{true: 4 * time.Second, false: 10 * time.Second}[q]
 	}
-	sc := scaleCfg{putLow: low, putHigh: high, warm: warm, window: win, chain: 150}
-	res, err := runGroupCommit(c, sc, ws, name)
+	if budget == 0 {
+		budget = map[bool]time.Duration{true: 20 * time.Minute, false: 90 * time.Minute}[q]
+	}
+	// A client never needs more commits than it can push in warm+window.
+	chain := min(200, int((warm+win).Seconds()*12)+20)
+	sc := scaleCfg{putLow: low, putHigh: high, warm: warm, window: win, chain: chain}
+	path := filepath.Join(out, fmt.Sprintf("%s-%s.json", name, time.Now().UTC().Format("20060102T150405Z")))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	save := func(res *Result) error {
+		res.Config.Flags = map[string]string{}
+		flag.VisitAll(func(f *flag.Flag) { res.Config.Flags[f.Name] = f.Value.String() })
+		return writeResultAtomic(path, res)
+	}
+	res, err := runGroupCommit(ctx, c, sc, ws, name, budget, grace, save)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bench:", err)
 		os.Exit(1)
 	}
-	res.Config.Flags = map[string]string{}
-	flag.VisitAll(func(f *flag.Flag) { res.Config.Flags[f.Name] = f.Value.String() })
-	os.MkdirAll(out, 0o755)
-	path := filepath.Join(out, fmt.Sprintf("%s-%s.json", name, time.Now().UTC().Format("20060102T150405Z")))
-	b, _ := json.MarshalIndent(res, "", "  ")
-	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+	if err := save(res); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -235,4 +249,25 @@ func runGroupCommitMain(c *runCfg, name, out, chartsOut string, low, high, win, 
 		fmt.Fprintln(os.Stderr, "charts:", err)
 		os.Exit(1)
 	}
+	if res.Partial {
+		logf("run is PARTIAL: %s", res.PartialReason)
+		os.Exit(3)
+	}
+}
+
+// writeResultAtomic writes the result as indented JSON through a temporary
+// file and a rename, so a reader (or an interrupted run) never sees a torn file.
+func writeResultAtomic(path string, res *Result) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(res, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

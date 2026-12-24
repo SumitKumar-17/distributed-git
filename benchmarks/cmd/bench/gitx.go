@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -32,7 +33,16 @@ func git(dir string, args ...string) (string, time.Duration, error) {
 }
 
 func gitEnvRun(dir string, extra []string, args ...string) (string, time.Duration, error) {
-	c := exec.Command("git", append(append([]string{}, clientCfg...), args...)...)
+	return gitEnvRunCtx(context.Background(), dir, extra, args...)
+}
+
+// gitCtx is git with a context: the process is killed when ctx ends.
+func gitCtx(ctx context.Context, dir string, args ...string) (string, time.Duration, error) {
+	return gitEnvRunCtx(ctx, dir, nil, args...)
+}
+
+func gitEnvRunCtx(ctx context.Context, dir string, extra []string, args ...string) (string, time.Duration, error) {
+	c := exec.CommandContext(ctx, "git", append(append([]string{}, clientCfg...), args...)...)
 	c.Dir = dir
 	c.Env = append(gitEnv(), extra...)
 	var out bytes.Buffer

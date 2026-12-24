@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,7 +37,7 @@ type GCPoint struct {
 	Skipped string               `json:"skipped,omitempty"`
 }
 
-func gcPoint(c *runCfg, sc scaleCfg, writers int, lat time.Duration, batch bool, src string, rep int) (map[string]float64, error) {
+func gcPoint(ctx context.Context, c *runCfg, sc scaleCfg, grace time.Duration, writers int, lat time.Duration, batch bool, src string, rep int) (map[string]float64, error) {
 	root, err := os.MkdirTemp(c.workdir, "gc-")
 	if err != nil {
 		return nil, err
@@ -81,17 +82,29 @@ func gcPoint(c *runCfg, sc scaleCfg, writers int, lat time.Duration, batch bool,
 	var done, fail, all, exhausted atomic.Int64
 	var mu sync.Mutex
 	var lats []float64
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	idle0, tot0 := cpuTimes()
+	// Hard bound for the measured phase: pushes still running grace after the
+	// window ended (heavy CAS contention without group commit) are killed and
+	// counted as failures, so a point cannot run unbounded.
+	pctx, cancel := context.WithTimeout(ctx, sc.warm+sc.window+grace)
+	defer cancel()
+	var killed atomic.Int64
 	runClients(writers, sc, func(i int, counting func() bool, stop func() bool) {
 		for k := 0; !stop(); k++ {
 			if k >= len(shas[i]) {
 				exhausted.Add(1)
 				return
 			}
-			_, d, err := git(dirs[i], "push", "-q", "origin", fmt.Sprintf("%s:refs/heads/b%d", shas[i][k], i))
+			_, d, err := gitCtx(pctx, dirs[i], "push", "-q", "origin", fmt.Sprintf("%s:refs/heads/b%d", shas[i][k], i))
 			all.Add(1)
 			if err != nil {
 				fail.Add(1)
+				if pctx.Err() != nil {
+					killed.Add(1)
+				}
 			} else if counting() {
 				done.Add(1)
 				mu.Lock()
@@ -101,10 +114,13 @@ func gcPoint(c *runCfg, sc scaleCfg, writers int, lat time.Duration, batch bool,
 		}
 	})
 	idle1, tot1 := cpuTimes()
+	if err := ctx.Err(); err != nil {
+		return nil, err // interrupted mid point: discard it, do not report half a window
+	}
 	after := h.Store.Snapshot()
 	m := map[string]float64{
 		"pushes_per_s":  float64(done.Load()) / sc.window.Seconds(),
-		"push_failures": float64(fail.Load()), "chain_exhausted": float64(exhausted.Load()),
+		"push_failures": float64(fail.Load()), "pushes_killed_at_deadline": float64(killed.Load()), "chain_exhausted": float64(exhausted.Load()),
 		"cpu_util_pct":    100 * (1 - float64(idle1-idle0)/float64(tot1-tot0)),
 		"putif_calls":     float64(after.Ops["put_if"] - before.Ops["put_if"]),
 		"cas_conflicts":   float64(after.CASConflicts - before.CASConflicts),
@@ -125,7 +141,13 @@ func gcPoint(c *runCfg, sc scaleCfg, writers int, lat time.Duration, batch bool,
 	return m, nil
 }
 
-func runGroupCommit(c *runCfg, sc scaleCfg, writers []int, name string) (*Result, error) {
+// runGroupCommit runs every (latency, batching, writers) point. The full
+// result structure is created up front with every point marked skipped; each
+// finished point is filled in and save is called, so an interrupted or
+// timed out run always leaves a valid, partial file. The run stops starting
+// new repetitions once ctx ends or budget is used up.
+func runGroupCommit(ctx context.Context, c *runCfg, sc scaleCfg, writers []int, name string, budget, grace time.Duration, save func(*Result) error) (*Result, error) {
+	t0 := time.Now()
 	res := &Result{SchemaVersion: schemaVersion, Name: name, StartedAt: time.Now().UTC().Format(time.RFC3339)}
 	res.Meta = collectMeta(c.repoRoot, c.workdir)
 	res.Config = Config{Profile: c.profile, Seed: c.seed, Repetitions: c.reps, WarmupReps: c.warmup, ClientProtocol: "git protocol v0 over HTTP",
@@ -143,7 +165,7 @@ func runGroupCommit(c *runCfg, sc scaleCfg, writers []int, name string) (*Result
 		Description: "N real git clients push pre-built commits to N different branches of one repository through one halyard node, group commit (refs.Manager batching) on versus off, with SIMULATED latency on put and putif of the object store.",
 		Caveat:      "Single host, shared CPU: with many concurrent git clients the host CPU saturates, which caps pushes per second independently of the index CAS. Latency is simulated with injected sleeps."}
 	res.GroupCommit = gc
-	res.Notes = notes(c)
+	res.Notes = append(notes(c), fmt.Sprintf("group commit run bounds: total budget %s, pushes killed %s after the window, %d commits pre-built per client", budget, grace, sc.chain))
 	for _, lat := range []time.Duration{sc.putLow, sc.putHigh} {
 		for _, batch := range []bool{true, false} {
 			ls := float64(lat) / float64(time.Millisecond)
@@ -154,31 +176,74 @@ func runGroupCommit(c *runCfg, sc scaleCfg, writers []int, name string) (*Result
 			ser := GroupCommitSr{Label: fmt.Sprintf("%s, SIMULATED put %gms", word, ls), Batching: batch, SimLatencyMS: ls}
 			res.Config.Systems = append(res.Config.Systems, SystemSpec{ID: fmt.Sprintf("halyard-%s-sim%gms", word, ls), Kind: "halyard", Simulated: true, SimLatencyMS: ls, Backend: "fs", Description: ser.Label})
 			for _, w := range writers {
-				var reps []map[string]float64
-				var perr string
-				for k := -c.warmup; k < c.reps; k++ {
-					m, err := gcPoint(c, sc, w, lat, batch, src, k)
-					if err != nil {
-						logf("[groupcommit] %s W=%d rep %d FAILED: %v", ser.Label, w, k, err)
-						perr = err.Error()
-						continue
-					}
-					logf("[groupcommit] %-40s W=%-2d rep %d push/s=%.1f p50=%.0fms putif/push=%.2f batch=%.1f cpu=%.0f%%", ser.Label, w, k, m["pushes_per_s"], m["push_p50_ms"], m["putif_per_push"], m["avg_batch_size"], m["cpu_util_pct"])
-					if k >= 0 {
-						reps = append(reps, m)
-					}
-				}
-				pt := GCPoint{Writers: w, Reps: reps, Summary: summarizeMetrics(reps, c.seed)}
-				if len(reps) == 0 {
-					pt.Skipped = perr
-				}
-				ser.Points = append(ser.Points, pt)
+				ser.Points = append(ser.Points, GCPoint{Writers: w, Skipped: "not reached"})
 			}
 			gc.Series = append(gc.Series, ser)
 		}
 	}
-	res.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-	markContention(&res.Meta)
+	snapshot := func(partial bool, reason string) error {
+		res.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		markContention(&res.Meta)
+		res.Partial, res.PartialReason = partial, reason
+		return save(res)
+	}
+	stopReason := ""
+	for si := range gc.Series {
+		ser := &gc.Series[si]
+		lat := time.Duration(ser.SimLatencyMS * float64(time.Millisecond))
+		for pi := range ser.Points {
+			pt := &ser.Points[pi]
+			var reps []map[string]float64
+			var perr string
+			for k := -c.warmup; k < c.reps && stopReason == ""; k++ {
+				switch {
+				case ctx.Err() != nil:
+					stopReason = "interrupted"
+				case time.Since(t0) > budget:
+					stopReason = fmt.Sprintf("time budget %s exhausted", budget)
+				}
+				if stopReason != "" {
+					break
+				}
+				m, err := gcPoint(ctx, c, sc, grace, pt.Writers, lat, ser.Batching, src, k)
+				if err != nil {
+					logf("[groupcommit] %s W=%d rep %d FAILED: %v", ser.Label, pt.Writers, k, err)
+					perr = err.Error()
+					continue
+				}
+				logf("[groupcommit] %-40s W=%-2d rep %d push/s=%.1f p50=%.0fms putif/push=%.2f batch=%.1f cpu=%.0f%%", ser.Label, pt.Writers, k, m["pushes_per_s"], m["push_p50_ms"], m["putif_per_push"], m["avg_batch_size"], m["cpu_util_pct"])
+				if k >= 0 {
+					reps = append(reps, m)
+					pt.Reps = reps
+					pt.Summary = summarizeMetrics(reps, c.seed)
+					pt.Skipped = "incomplete repetitions"
+					if len(reps) == c.reps {
+						pt.Skipped = ""
+					}
+					if err := snapshot(true, "in progress"); err != nil {
+						return nil, err
+					}
+				}
+			}
+			switch {
+			case len(reps) == 0 && perr != "":
+				pt.Skipped = perr
+			case len(reps) == 0 && stopReason != "":
+				pt.Skipped = "not run: " + stopReason
+			case len(reps) < c.reps && stopReason != "":
+				pt.Skipped = fmt.Sprintf("only %d of %d repetitions: %s", len(reps), c.reps, stopReason)
+			}
+			if err := snapshot(true, "in progress"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if stopReason != "" {
+		return res, snapshot(true, stopReason)
+	}
+	if err := snapshot(false, ""); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 
