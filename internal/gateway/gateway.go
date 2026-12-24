@@ -4,15 +4,18 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/scheduler"
 )
 
@@ -37,6 +40,15 @@ type Gateway struct {
 	Log    *slog.Logger
 	// Cooldown is how long a node that failed a request is skipped.
 	Cooldown time.Duration
+	// Limits bounds request sizes, concurrency and time (see Limits).
+	Limits Limits
+	// Auth, if set, is enforced before any request is forwarded; the
+	// client's Authorization header is also passed to the nodes, which
+	// enforce their own policy.
+	Auth *auth.Policy
+
+	inflight atomic.Int64
+	rejected atomic.Int64
 
 	mu     sync.Mutex
 	down   map[string]time.Time
@@ -47,8 +59,8 @@ func New(src NodeSource, log *slog.Logger) *Gateway {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Gateway{Nodes: src, Log: log, Cooldown: 2 * time.Second, down: map[string]time.Time{},
-		Client: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Gateway{Nodes: src, Log: log, Cooldown: 2 * time.Second, down: map[string]time.Time{}, Limits: DefaultLimits(),
+		Client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 func repoOf(path string) string {
@@ -94,6 +106,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "ok\n")
 		return
 	}
+	// Authenticate before anything costs resources (body buffering, slots).
+	if d := g.Auth.Authorize(r); !d.Allowed {
+		auth.Deny(w, d)
+		return
+	}
 	if r.URL.Path == "/gateway/status" {
 		g.status(w)
 		return
@@ -103,10 +120,35 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	body, err := io.ReadAll(r.Body)
+	if max := g.Limits.MaxInflight; max > 0 {
+		if g.inflight.Add(1) > int64(max) {
+			g.inflight.Add(-1)
+			g.rejected.Add(1)
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "gateway overloaded, retry shortly", http.StatusServiceUnavailable)
+			return
+		}
+		defer g.inflight.Add(-1)
+	}
+	rb, err := g.readBody(w, r)
 	if err != nil {
-		http.Error(w, "read body", http.StatusBadRequest)
+		code, msg := http.StatusBadRequest, "read body"
+		var mb *http.MaxBytesError
+		switch {
+		case errors.As(err, &mb):
+			code, msg = http.StatusRequestEntityTooLarge, "request body too large"
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			code, msg = http.StatusRequestTimeout, "request body timed out"
+		}
+		http.Error(w, msg, code)
 		return
+	}
+	defer rb.Close()
+	ctx := r.Context()
+	if t := g.Limits.RequestTimeout; t > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, t)
+		defer cancel()
 	}
 	d := Decision{Time: time.Now(), Repo: repo, Method: r.Method, Path: r.URL.Path}
 	defer func() { g.record(d) }()
@@ -118,10 +160,20 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, n := range cands {
 		d.Tried = append(d.Tried, n.Name)
-		resp, err := g.forward(r.Context(), n.HTTPAddr, r, body)
+		resp, cancel, err := g.forward(ctx, n.HTTPAddr, r, rb)
 		if err != nil || resp.StatusCode >= 500 {
 			if resp != nil {
 				resp.Body.Close()
+			}
+			cancel()
+			if ctx.Err() != nil {
+				// The client went away or the request deadline passed: the
+				// node is not at fault, so do not mark it down or keep trying.
+				d.Status = http.StatusGatewayTimeout
+				if r.Context().Err() == nil {
+					http.Error(w, "request deadline exceeded", http.StatusGatewayTimeout)
+				}
+				return
 			}
 			g.mark(n.Name, true)
 			g.Log.Warn("node failed, failing over", "node", n.Name, "repo", repo, "err", err)
@@ -137,26 +189,47 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(resp.StatusCode)
 		io.Copy(w, resp.Body)
 		resp.Body.Close()
+		cancel()
 		return
 	}
 	d.Status = http.StatusBadGateway
 	http.Error(w, "all storage nodes failed", http.StatusBadGateway)
 }
 
-// forward replays the (buffered) request. Buffering makes retries on another
-// node safe: pushes are idempotent per publication (see node.Push).
-func (g *Gateway) forward(ctx context.Context, base string, r *http.Request, body []byte) (*http.Response, error) {
+// forward replays the request to one node. The body comes from rb, which can
+// be re-opened for every attempt: that is what makes failover of a POST safe
+// to retry (pushes are idempotent per publication, see node.Push). The
+// returned cancel must be called once the response has been consumed; the
+// per-attempt UpstreamTimeout only bounds the wait for response headers.
+// The client's Authorization header is passed through unchanged, never
+// replaced by a gateway credential.
+func (g *Gateway) forward(ctx context.Context, base string, r *http.Request, rb *replayBody) (*http.Response, context.CancelFunc, error) {
+	actx, cancel := context.WithCancel(ctx)
 	u := strings.TrimRight(base, "/") + r.URL.RequestURI()
-	req, err := http.NewRequestWithContext(ctx, r.Method, u, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(actx, r.Method, u, rb.open())
 	if err != nil {
-		return nil, err
+		cancel()
+		return nil, func() {}, err
 	}
-	for _, h := range []string{"Content-Type", "Content-Encoding", "Accept", "Git-Protocol", "User-Agent"} {
+	req.ContentLength = rb.size
+	for _, h := range []string{"Content-Type", "Content-Encoding", "Accept", "Git-Protocol", "User-Agent", "Authorization"} {
 		if v := r.Header.Get(h); v != "" {
 			req.Header.Set(h, v)
 		}
 	}
-	return g.Client.Do(req)
+	var timer *time.Timer
+	if t := g.Limits.UpstreamTimeout; t > 0 {
+		timer = time.AfterFunc(t, cancel)
+	}
+	resp, err := g.Client.Do(req)
+	if timer != nil {
+		timer.Stop()
+	}
+	if err != nil {
+		cancel()
+		return nil, func() {}, err
+	}
+	return resp, cancel, nil
 }
 
 func (g *Gateway) record(d Decision) {
@@ -176,5 +249,5 @@ func (g *Gateway) status(w http.ResponseWriter) {
 	out := append([]Decision(nil), g.recent...)
 	g.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	writeDecisions(w, out)
+	writeDecisions(w, out, g.inflight.Load(), g.rejected.Load())
 }

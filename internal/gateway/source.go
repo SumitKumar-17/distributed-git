@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/scheduler"
 )
 
@@ -35,6 +36,7 @@ func (s *CoordinatorSource) Run(ctx context.Context, every time.Duration) {
 	cl := &http.Client{Timeout: 2 * time.Second}
 	poll := func() {
 		req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(s.URL, "/")+"/api/nodes", nil)
+		auth.SetService(req)
 		resp, err := cl.Do(req)
 		if err != nil {
 			return
