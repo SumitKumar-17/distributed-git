@@ -40,7 +40,10 @@ Every admin endpoint below needs `Authorization: Bearer <admin token>` (HTTP Bas
 `/api/heartbeat`, `/api/overview`, `/api/fault/*` and `/api/rebuild/*` need the admin role when tokens are configured; `/healthz`, `/api/nodes`, `/api/peers` and `/api/placement` are open.
 
 - `GET /api/nodes` -> `[{"name","http_addr","gossip","last_seen","healthy"}]`
-- `GET /api/overview` -> `{"nodes":[...node status each, plus "reachable":bool],"repos":[{"repo","last_seq","frontier_seq","entries","refs","replicas":[{"node","applied_seq","lag_seq"}]}],"store":{"objects","bytes"}}`
+- `GET /api/overview` -> `{"nodes":[...node status each, plus "reachable":bool],"repos":[{"repo","last_seq","frontier_seq","entries","refs","replicas":[{"node","held","applied_seq","lag_seq","reachable","healthy"}]}],"store":{"objects","bytes","bytes_truncated"}}`
+  - `replicas` lists every registered node (healthy or not) for every repo. `held` is false when the node has no local copy; then `applied_seq` is 0 and `lag_seq` is `null`. `reachable` is whether the node answered `/admin/status`; `healthy` is the registry heartbeat state.
+  - Node status (including `lag_last_ns` and `lag_avg_ns` under `stats`) is passed through unchanged.
+  - `store.bytes` is the total size of objects under `repos/`, computed in the background (HEAD or stat when the store supports `storage.Sizer`, else a read), cached for 30 s, and capped at 5000 objects. `bytes_truncated` is true when the cap, a timeout, or a still-running first computation made it a lower bound. The request never waits more than about 1.5 s for it.
 - `GET /api/placement?repo=org/repo&n=3` -> ranked healthy nodes.
 - `POST /api/fault/{node}/{action}` proxies to that node's admin fault API (same actions and query string). The coordinator authenticates to the node with `DGIT_SERVICE_TOKEN`, or forwards the caller's `Authorization` header when that is unset.
 

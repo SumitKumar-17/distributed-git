@@ -29,6 +29,8 @@ type Coordinator struct {
 	// ServiceToken is sent (Bearer) on calls from the coordinator to nodes.
 	// When empty the caller's own Authorization header is forwarded instead.
 	ServiceToken string
+
+	stats storeStats
 }
 
 func New(reg *scheduler.Registry, st storage.Store) *Coordinator {
@@ -152,10 +154,15 @@ func (c *Coordinator) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	objects := len(keys)
+	// Every known node (healthy or not) is listed for every repo so the
+	// dashboard can show per-node lag. held=false means no local copy.
 	type replica struct {
-		Node       string `json:"node"`
-		AppliedSeq uint64 `json:"applied_seq"`
-		LagSeq     uint64 `json:"lag_seq"`
+		Node       string  `json:"node"`
+		Held       bool    `json:"held"`
+		AppliedSeq uint64  `json:"applied_seq"`
+		LagSeq     *uint64 `json:"lag_seq"`
+		Reachable  bool    `json:"reachable"`
+		Healthy    bool    `json:"healthy"`
 	}
 	repos := []map[string]any{}
 	for _, k := range keys {
@@ -167,21 +174,32 @@ func (c *Coordinator) overview(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		var reps []replica
+		reps := make([]replica, 0, len(nodes))
 		for i, n := range nodes {
+			rp := replica{Node: n.Name, Reachable: res[i]["reachable"].(bool), Healthy: n.Healthy}
 			if a, held := applied[i][repo]; held {
 				lag := uint64(0)
 				if idx.LastSeq > a {
 					lag = idx.LastSeq - a
 				}
-				reps = append(reps, replica{n.Name, a, lag})
+				rp.Held, rp.AppliedSeq, rp.LagSeq = true, a, &lag
 			}
+			reps = append(reps, rp)
 		}
 		repos = append(repos, map[string]any{"repo": repo, "last_seq": idx.LastSeq, "frontier_seq": idx.Frontier,
 			"entries": len(idx.Entries), "refs": len(idx.Refs), "replicas": reps, "updated_at": idx.UpdatedAt})
 	}
 	sort.Slice(repos, func(i, j int) bool { return repos[i]["repo"].(string) < repos[j]["repo"].(string) })
-	writeJSON(w, 200, map[string]any{"nodes": res, "repos": repos, "store": map[string]any{"objects": objects}})
+	store := map[string]any{"objects": objects}
+	if sz := c.stats.get(c.Store, keys, statsWait); sz.Valid {
+		store["bytes"] = sz.Bytes
+		store["bytes_truncated"] = sz.Truncated
+	} else {
+		// First computation still running: report what we know.
+		store["bytes"] = 0
+		store["bytes_truncated"] = true
+	}
+	writeJSON(w, 200, map[string]any{"nodes": res, "repos": repos, "store": store})
 }
 
 func (c *Coordinator) nodeAddr(name string) (string, bool) {
