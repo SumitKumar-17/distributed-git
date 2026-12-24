@@ -1,6 +1,6 @@
 # Why a write-ahead log on object storage
 
-*Halyard research notes, part 1 of 5*
+*Halyard research notes, part 1 of 7*
 
 **Abstract.** Git's data model is easy to replicate badly and hard to replicate cheaply. We study one point in the design space: keep every repository's durable truth as an append-only log of immutable objects in an object store, publish each push with a single compare-and-swap (CAS) on one small index object, and treat every local repository as a disposable cache that can be rebuilt from that log. This post states the problem, contrasts the approach with synchronous replica fan-out, and separates what the public article "Git at any scale" says from what Halyard designed on its own. Later posts cover the publication protocol, replica freshness, and fault-injection testing.
 
@@ -117,11 +117,13 @@ Memory and filesystem backends implement it and pass one shared conformance suit
 
 Stated plainly, as the roadmap's "Known gaps" section requires:
 
-- **Per-repository write throughput is bounded by CAS round trips.** All pushes to one repository funnel through one key. Decision D6 describes group commit to mitigate this; it is **not implemented**.
-- **The index grows until compaction runs.** `internal/compaction` merges runs of adjacent, similarly sized pointers into one compaction pointer (post 5), so a full restore replays few pointers, and `Collect` deletes unreferenced objects after a retention window. Compaction is a maintenance step with a tunable policy, and we publish no data on how well the default policy works.
-- **Some staging garbage is left alone on purpose.** `Collect` removes expired entries that the index does not reference (for example the loser of a CAS race) and the packs they referenced, but it deliberately skips a pack with no referring entry, since that may belong to a push between its pack upload and its entry upload.
+- **Per-repository write throughput is bounded by CAS round trips.** All pushes to one repository funnel through one key. Group commit (decision D6, `internal/refs` and `index.PublishBatch`) coalesces concurrent pushes to one repository into one CAS when their ref updates do not conflict, and unit tests show fewer CAS calls. We have no clean measurement of the benefit yet: the benchmark runs so far are exploratory and were taken on a loaded machine, so we quote none.
+- **The index grows until compaction runs.** `internal/compaction` merges a suffix of adjacent pointers into one compaction pointer whenever the oldest pointer of that suffix is small against the bytes after it (post 5), so a full restore replays a bounded number of pointers, and `Collect` deletes unreferenced objects after a retention window of at least 15 minutes (post 6). The pointer bound is proved for any push size distribution and measured on synthetic sizes, but we have no restore-time benchmark on a real repository.
+- **Staging garbage waits for the retention window.** `Collect` removes entries that the index does not reference (for example the loser of a CAS race) and their packs once they are older than the retention, and removes orphan packs, which a client that died between its pack and entry upload leaves behind, by the stamp in their own key. A retry after a lost acknowledgement leaves one extra attempt of garbage.
 - **Trust in the store.** Linearizability of pushes is exactly as strong as the store's conditional write. A store with eventually consistent conditional writes would break I3.
 - **Read availability depends on the store.** A replica serves reads only after a successful freshness check, so an object store outage fails reads closed. The opt-in stale-read mode in decision D8 is not implemented.
-- **Verification only on work.** A replica that gets a 304 does not re-verify its local files (see post 3).
+- **A 304 proves currency, not disk integrity.** A replica that gets a 304 cross-checks only that its recorded refs and objects still exist on disk (a stat-level check added after the chaos findings in post 7); it does not re-verify every file (see post 3).
+- **Security is minimal.** Static bearer tokens with roles, request limits at the gateway, no TLS (see `docs/security.md`).
+- **Verification is bounded.** The protocol is model checked only at small bounds (post 6) and the randomized harness is smoke sized (post 7).
 
 Next: [post 2](02-atomic-publication-with-cas.md) shows why the publication step yields exactly one winner.

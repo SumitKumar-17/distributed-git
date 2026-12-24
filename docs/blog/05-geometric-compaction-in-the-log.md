@@ -1,6 +1,6 @@
 # Geometric compaction recorded in the log
 
-*Halyard research notes, part 5 of 5*
+*Halyard research notes, part 5 of 7*
 
 **Abstract.** A write-ahead log that only grows makes restore cost grow with history, and a Git repository with thousands of tiny packs is slow to read. Halyard bounds both by merging runs of adjacent, similarly sized log pointers into one pointer whose WAL entry carries a single range pack and the absolute ref state at the end of the range. The merge is itself a log record, published with one CAS on the index, so it needs no new coordination mechanism. We state the invariants, give the safety argument that is also written in the header of `internal/compaction/compaction.go`, and map each claim to the tests that back it. We also say where the tests fall short: they exercise the merge mechanics at a single size tier, not the multi-tier staircase the diagrams draw.
 

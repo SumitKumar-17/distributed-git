@@ -1,8 +1,8 @@
 # Testing distributed Git with fault injection
 
-*Halyard research notes, part 4 of 5*
+*Halyard research notes, part 4 of 7*
 
-**Abstract.** The safety claims in posts 2 and 3 are only as good as the failures we have tried. Halyard tests them with `storage.Faulty`, a wrapper around the object store contract that fails, delays, or disconnects individual operations deterministically, including the nasty case where a write lands and its acknowledgement is lost. We describe the wrapper, what it can and cannot model, and then audit the twelve failure scenarios the project requires, stating for each whether a test exists today, what that test really proves, and what remains planned. The honest summary: several scenarios are covered at the unit or integration level, none of the twelve has a dedicated end-to-end fault-injection test yet, and the dedicated suite (`tests/fault-injection`) is still empty at the time of writing.
+**Abstract.** The safety claims in posts 2 and 3 are only as good as the failures we have tried. Halyard tests them with `storage.Faulty`, a wrapper around the object store contract that fails, delays, or disconnects individual operations deterministically, including the nasty case where a write lands and its acknowledgement is lost. We describe the wrapper, what it can and cannot model, and then the twelve scripted failure scenarios of `tests/fault-injection`, with the result of their most recorded run. The honest summary: all twelve pass, with zero acknowledged commits lost and zero duplicated operations, but the scenarios are fixed scripts, the recorded run predates later fixes, and the scripts are not where the interesting bugs were. Randomized testing found those (post 7).
 
 **Thesis.** For a system whose correctness rests on a few atomic primitives, the cheapest effective test strategy is to inject faults at the primitive boundary (the store contract) and assert invariants on the durable state, not on call traces.
 
@@ -51,108 +51,49 @@ A fault model is a claim about which failures we consider. This one covers failu
 - **Stale reads.** The wrapper cannot return an old version from `Get`, so it does not exercise stores with weaker read consistency.
 - **Time and clocks.** `Delay` slows an operation. There are no clock skew or lease faults, which Halyard does not rely on.
 
-## 2. The twelve required scenarios
+## 2. The twelve scenarios
 
-The status below was determined by reading `internal/` and `tests/` at the time of writing. The directories `tests/fault-injection` and `tests/concurrency` exist but contain no tests yet. Roadmap milestone M9 ("Fault-injection suite (12 scenarios)") is unchecked. Where we say "tested" we mean a named test asserts the relevant behaviour; "partial" means a test covers an adjacent or lower-level version of the scenario; "planned" means nothing asserts it.
+At the time this post was first written the `tests/fault-injection` directory was empty and each scenario was covered, if at all, by adjacent unit tests. It now holds twelve scripted scenarios (`scenarios_test.go`) driven by a harness that writes a machine-readable report, `tests/fault-injection/results/latest.json`. The most recent recorded run has `generated_at` 2026-12-23T06:14:06Z and every scenario has `passed: true`, `lost_acked_commits: 0` and `duplicated_operations: 0`:
 
-| # | Scenario | Status | What exists |
-|---|---|---|---|
-| 1 | Node crash during push | Partial | `TestKillNodeContinueOnOtherAndRebuild`, `TestGatewayFailsOverWhenPreferredNodeDies` |
-| 2 | Upload succeeds, index publication fails | Partial | `TestOutageIsRetriedThenSurfaced`; compaction analogue `TestCrashBeforeIndexPublishLeavesRepoIntact` |
-| 3 | Index published, gateway crashes before responding | Partial | `TestDuplicateAfterLostAck` (index level) |
-| 4 | Two concurrent pushes, same branch | Tested at index level | `TestSameBranchRaceExactlyOneWins`; `TestPushRejectedWhenBehind` (sequential, real git) |
-| 5 | Gossip lost | Tested | `TestDropAll`, `TestAllGossipLostAntiEntropyStillConverges`, `TestReadsAreFreshEvenWithoutGossip` |
-| 6 | Gossip out of order | Tested at gossiper level | `TestDeliveryDedupeAndStale` |
-| 7 | Replica offline during multiple pushes | Tested | `TestReplicaCatchesUpAndIsFresh`, `TestKillNodeContinueOnOtherAndRebuild` |
-| 8 | Replica returns stale | Tested | `TestStaleReplicaRecoversAfterCompactionAndGC`, `TestStaleReplicaStateAheadOfIndexRebuilds` |
-| 9 | Local repository corrupted | Tested | `TestCorruptedLocalRepoIsDetectedAndRebuilt`, `TestTamperedPackInStoreIsRejected` |
-| 10 | Compaction crashes halfway | Tested for one crash point | `TestCrashBeforeIndexPublishLeavesRepoIntact`, `TestCompactionRacesWithPushes` |
-| 11 | Object store unavailable | Partial | `TestOutageIsRetriedThenSurfaced`, `Faulty.SetDown` in `TestFaulty` |
-| 12 | Two gateways publish concurrently | Partial | same index-level race as 4; no concurrent test through two nodes |
+| # | Scenario | acked commits | recovery ms | what it asserts |
+|---|---|---|---|---|
+| 1 | Node crash during push | 3 | 1058.867 | the interrupted push is unpublished or published once; retry through another node succeeds; the restarted node cleans its stale ref lock |
+| 2 | Upload succeeds, index publication fails | 2 | 99.546 | index untouched, orphans collected, retry succeeds |
+| 3 | Index published, gateway crashes before responding | 2 | 30.703 | exactly one WAL entry after the dropped response |
+| 4 | Two concurrent pushes, same branch | 25 | 0 | 12 rounds, one winner each, 12 losers rejected then rebased and accepted |
+| 5 | Gossip lost | 6 | 0.132 | the replica dropped 6 datagrams and still converged via anti-entropy |
+| 6 | Gossip out of order | 11 | 40.804 | 4 stale and 2 duplicate hints, converged to seq 11 |
+| 7 | Replica offline during several pushes | 7 | 124.415 | 6 missed entries applied incrementally on first read |
+| 8 | Replica returns stale | 14 | 88.796 | log compacted (1 merge) and collected while away; the replica converged |
+| 9 | Local repository corrupted | 4 | 78.983 | scrub found corrupt packs and rebuilt from object storage |
+| 10 | Compaction crashes halfway | 11 | 12.381 | crash left the index intact; retry merged 10 pointers into 1 |
+| 11 | Object store unavailable | 3 | 111.502 | writes failed cleanly, reads failed closed, full recovery after the outage |
+| 12 | Two gateways publish concurrently | 3 | 0 | same branch: one winner; 8 parallel branch creations all published |
 
-Now each in turn, with the claim it supports.
+The "what it asserts" column paraphrases the `expected` and `observed` fields of the report; the numbers are copied from the file. The adjacent unit tests that the earlier version of this post listed still exist and still matter: `TestDuplicateAfterLostAck` and `TestSameBranchRaceExactlyOneWins` at the index layer, `TestAllGossipLostAntiEntropyStillConverges` and `TestReadsAreFreshEvenWithoutGossip` for gossip, `TestStaleReplicaRecoversAfterCompactionAndGC` and `TestStaleReplicaStateAheadOfIndexRebuilds` for stale replicas, `TestCorruptedLocalRepoIsDetectedAndRebuilt` and `TestTamperedPackInStoreIsRejected` for corruption, `TestCrashBeforeIndexPublishLeavesRepoIntact` and `TestCompactionRacesWithPushes` for compaction. Two examples from the scenarios, because they changed our minds:
 
-### 1. Node crash during push (partial)
+**Scenario 3 and the lost acknowledgement.** The lost-ack case is exactly `Rule{After: true}` on `putif`: the CAS lands and the caller sees an error. At the index layer `TestDuplicateAfterLostAck` shows that a retry with the same id reports `Duplicate`. A Git client cannot supply an id, so the node-level retry is recognized by `alreadyApplied` in `node.Push`, which accepts the retry when the conflicting ref already holds the value the push wanted (post 2). The scenario exercises that path end to end, including the case where the client library retries a POST transparently; there is still no dedicated unit test of `alreadyApplied`.
 
-Design claim: a crash anywhere before the index CAS leaves no visible trace (post 2, I2), and a crash after it loses nothing acknowledged.
-
-What exists: `TestKillNodeContinueOnOtherAndRebuild` disables a node, deletes its repository directory, continues pushing through another node, then revives the first node and checks it rebuilds to the newest commit with a clean `fsck`. `TestGatewayFailsOverWhenPreferredNodeDies` kills the rendezvous-preferred node for a repository and pushes and clones through the gateway. Both kill a node *between* pushes, not during one. Planned: fail the pack `Put` for a given push, then the entry `Put`, then the CAS, assert after each that a fresh replica sees only the old head, and that a retry succeeds.
-
-### 2. Upload succeeds but index publication fails (partial)
-
-`TestOutageIsRetriedThenSurfaced` takes the store down and asserts `Publish` retries and then returns `ErrTooManyRetries` instead of hanging or succeeding. That covers the CAS-unreachable half. The staged-but-unpublished state is tested for compaction by `TestCrashBeforeIndexPublishLeavesRepoIntact`:
-
-```go
-// The compactor dies when it tries to publish the merged pointer.
-f.AddRule(storage.Rule{Op: "putif", KeyContains: "index.json"})
-c := e.compactor(t, f)
-if _, err := c.Compact(ctx, "o/r"); err == nil {
-	t.Fatal("expected injected failure")
-}
-after, _, _ := index.Load(ctx, mem, "o/r")
-if after.LastSeq != before.LastSeq || len(after.Entries) != len(before.Entries) || after.Frontier != 0 {
-	t.Fatal("failed compaction must not change the index")
-}
-```
-
-The same pattern applies to a push, and the push version is **planned**: a `putif` rule on `index.json`, call `refs.Manager.Commit`, assert the index is unchanged and a new replica does not see the push, then clear the rule and retry with the same id.
-
-### 3. Index published, gateway crashes before responding (partial)
-
-The lost-ack case is exactly `Rule{After: true}` on `putif`. `TestDuplicateAfterLostAck` (quoted in post 2) proves the index layer reports `Duplicate` and `last_seq` stays 1. What is **not** tested is the end-to-end version: a Git client whose connection dies after the CAS and which retries. As post 2 explains, that path relies on `alreadyApplied` in `node.Push` and not on id matching, and it has no test. This is the scenario where we would most like a real test, because it is where the code and the protocol document disagree.
-
-### 4. Two concurrent pushes to the same branch (tested at index level)
-
-`TestSameBranchRaceExactlyOneWins` runs eight racing publishers for 50 rounds and requires one success and seven `*RefConflict`. `TestPushRejectedWhenBehind` shows stock `git push` being rejected when behind, but sequentially. A concurrent race through real nodes and real Git is planned.
-
-### 5. Gossip lost (tested)
-
-Three tests, each asserting a different layer. `TestDropAll`: nothing reaches the handler. `TestAllGossipLostAntiEntropyStillConverges`: a node that drops every datagram still converges through anti-entropy, and the test checks `Dropped > 0` so it fails if loss was never exercised. `TestReadsAreFreshEvenWithoutGossip`: with no gossip at all, reads are fresh (R2 in post 3).
-
-### 6. Gossip out of order (tested at gossiper level)
-
-`TestDeliveryDedupeAndStale` sends sequence numbers 5, 5, 3, 6 and asserts the handler saw `[5 6]`. This tests the dedupe and staleness logic by feeding it an out-of-order sequence. It does not inject real network reordering through the delay and jitter knobs, and no test asserts convergence under those delays. Because hints cannot affect state (G1 in post 3), the integration claim is argued, not tested.
-
-### 7. Replica offline through several pushes (tested)
-
-`TestReplicaCatchesUpAndIsFresh` syncs a replica, publishes three more pushes, then syncs again and asserts `Applied == 3`, no rebuild, sequence 4, correct head, and a clean `fsck`.
-
-### 8. Replica returns stale (tested)
-
-Two tests. `TestStaleReplicaRecoversAfterCompactionAndGC` merges and deletes the entries a stale replica needs, then asserts the replica still converges to the right head. `TestStaleReplicaStateAheadOfIndexRebuilds` covers the opposite staleness: state claiming a sequence the store never had.
-
-### 9. Local repository corrupted (tested, with a caveat)
-
-`TestCorruptedLocalRepoIsDetectedAndRebuilt` deletes all local pack files, publishes another push, and asserts the next sync rebuilds. As post 3 explains, this relies on a publication forcing work; corruption at the current version is not detected. `TestTamperedPackInStoreIsRejected` covers store-side corruption.
-
-### 10. Compaction crashes halfway (tested for one crash point)
-
-The test above kills the compactor at the index CAS, after the compaction entry and its pack were uploaded, and asserts the index is untouched, a new replica still rebuilds the exact head, and a retry succeeds and reuses the leftover objects. `TestCompactionRacesWithPushes` interleaves compaction with 12 pushes over 5 rounds and asserts `last_seq == 15` (nothing lost or duplicated). Crashes at other points (during the compaction entry or pack upload, during `Collect`) are not individually injected.
-
-### 11. Object store unavailable (partial)
-
-`SetDown(true)` makes every operation return `ErrUnavailable`; at the index layer this surfaces as `ErrTooManyRetries`. At the node layer the design says reads fail closed (`Fresh` returns an error and the smart HTTP handler reports "freshness check failed"), but no test brings a node's store down and asserts the HTTP outcome.
-
-### 12. Two gateways publish concurrently (partial)
-
-Gateways are stateless and any node can publish, so this reduces to scenario 4 across nodes sharing one store. The index race proves the core; a test with two real nodes pushing the same ref concurrently is planned.
+**Scenario 12 found a bug.** The commit history records that scenario 12 (two gateways publishing concurrently) exposed a rebuild-under-concurrent-push bug in the replica, fixed in 05d6212 by retrying a sync against a fresh index before declaring a replica damaged. That was the first sign that the local replica handling had races that scripted scenarios could only hit by luck, which is why we built the randomized harness.
 
 ## 3. What the tests do not prove
 
 - They validate logic against `Memory` (mutex CAS) and, for S3, against whichever store `DGIT_S3_ENDPOINT` points at; they do not prove behaviour on a real WAN with real partial failures.
-- The in-process cluster shares memory, so "node crash" is a flag (`SetDisabled`) and a deleted directory.
+- The in-process cluster shares memory, so "node crash" is a cancelled context or a flag and a deleted directory, not a killed process.
+- The recorded report was generated before the write-once key change, the node repair and lease changes and the compaction rule change (commits 8f12d1d, c0f690a, 790a4bc). It must be regenerated before it is quoted as evidence for the current code.
 - Race tests are statistical. 400 racing publishes that never produce two winners is evidence supporting the proof in post 2, not a substitute for it. The race detector (`make race`) is the tool for data races, separate from logical races.
-- None of this is a performance claim. `docs/benchmarks.md` does not exist and we quote no numbers.
+- None of this is a performance claim. `docs/benchmarks.md` describes exploratory runs on a loaded machine; we quote no benchmark numbers here. The `recovery_ms` values are wall clock on a shared host.
 
 ## 4. Related work
 
-*General background, not a claim about the article.* Fault injection at a narrow interface is an old idea in dependable systems: failpoints inside storage engines, Jepsen-style external fault injection against running clusters with a history checker, and deterministic simulation (as used for some distributed databases), where all nondeterminism is controlled by one seeded scheduler. Halyard's wrapper sits at the weakest-but-cheapest end: it injects at one interface, is deterministic by construction, and checks invariants on durable state, but has no history checker and no scheduler control. Its merit is that the interface is small enough, a single CAS plus immutable objects, that covering it covers the protocol's atomic steps.
+*General background, not a claim about the article.* Fault injection at a narrow interface is an old idea in dependable systems: failpoints inside storage engines, Jepsen-style external fault injection against running clusters with a history checker, and deterministic simulation (as used for some distributed databases), where all nondeterminism is controlled by one seeded scheduler. Halyard's wrapper sits at the weakest-but-cheapest end: it injects at one interface, is deterministic by construction, and checks invariants on durable state, but has no history checker and no scheduler control. The history checker exists elsewhere in the repository, in the Jepsen-style harness of post 7, which layers a seeded workload and nemesis on top of this wrapper. Its merit is that the interface is small enough, a single CAS plus immutable objects, that covering it covers the protocol's atomic steps.
 
 ## 5. Limitations and next steps
 
-- The twelve-scenario suite is not written. The fastest improvement is a `tests/fault-injection` package that, for each of the planned items above, uses `Faulty` with `After` and `Times` rules around real nodes and asserts the invariants: refs in the index equal refs on every replica after repair, `last_seq` is dense, no acknowledged push is missing.
-- A process-kill test harness (a subprocess killed with `SIGKILL` mid-push) is needed to go beyond "the call returns an error".
-- Real-network partitions and delayed delivery are untested.
-- A cross-check against a model (replaying the WAL entries and comparing to a reference Git) would turn the current spot assertions into a history check.
+- The scenarios are fixed scripts; they show that the specified failures are handled, not that all interleavings are. Post 7 is about what randomization added.
+- A process-kill test harness (a subprocess killed with `SIGKILL` mid-push) is still missing; kills in the harnesses are in-process.
+- Real-network partitions and delayed delivery are untested; gossip loss and reordering are injected at the receiver.
+- The fault-injection report needs regenerating on the current tree.
+- Crashes at every point of a push (after the pack `Put`, after the entry `Put`, between the local prepare and commit) are not individually injected.
 
-Next: [post 5](05-geometric-compaction-in-the-log.md), on how the log stays short.
+Next: [post 5](05-geometric-compaction-in-the-log.md), on how the log stays short. Randomized testing is post 7.

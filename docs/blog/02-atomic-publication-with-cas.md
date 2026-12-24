@@ -1,6 +1,6 @@
 # Atomic publication with compare-and-swap
 
-*Halyard research notes, part 2 of 5*
+*Halyard research notes, part 2 of 7*
 
 **Abstract.** A push in Halyard is made durable in two steps. It first stages immutable objects that nobody can see, then publishes them with one compare-and-swap (CAS) on the repository's index object. We state the safety and idempotency properties this gives, sketch why they hold, and point to the code and tests that exercise them. The headline property is that if several pushes expect the same old value of a ref, at most one of them is published, and under an uncontended store exactly one is.
 
@@ -12,9 +12,9 @@
 
 *Figure 1. The two phases of a push. Everything above the CAS is invisible to readers.*
 
-The step labels borrow the vocabulary of the article's step-through push figure (as recorded in `docs/research-notes.md`, section 9): PUSH, UPLOAD, GET, PUT. The article's figure also has LOCK and REF TXN steps, in which the node prepares a Git reference transaction on its local repository before the conditional PUT and commits it afterwards. Halyard does **not** do that yet. It validates expected old values against `index.refs` and applies refs locally after publication, which is equivalent for the linearization argument below (the CAS is the linearization point) but does not serialize same-node pushes through Git's ref locks. Design decision D14 plans the article-faithful variant, and the diagram draws those two steps as planned.
+The step labels borrow the vocabulary of the article's step-through push figure (as recorded in `docs/research-notes.md`, section 9): PUSH, UPLOAD, GET, PUT. The article's figure also has LOCK and REF TXN steps, in which the node prepares a Git reference transaction on its local repository before the conditional PUT and commits it afterwards. Halyard does that now (decision D14, `node.Push` and `node.prepare`): the node prepares the local transaction before it stages, keeps the lock across the CAS, and commits or aborts afterwards. The CAS remains the linearization point, so the safety argument below does not depend on the local lock; the lock serializes same-node pushes through Git's ref locks. Early versions validated against `index.refs` only and applied refs after publication. The diagram draws those two steps as planned.
 
-**Stage** (`internal/wal/stage.go`) uploads two kinds of immutable object with deterministic keys:
+**Stage** (`internal/wal/stage.go`) uploads two kinds of immutable object, each under a key that is unique to this staging attempt:
 
 ```go
 e := &Entry{Repo: repo, ID: id, Kind: KindPush, Node: node, CreatedAt: time.Now().UTC(), RefUpdates: updates}
@@ -28,7 +28,7 @@ if len(pack) > 0 {
 }
 ```
 
-The pack key is its content hash. The entry key is `repos/<repo>/wal/<id>.wal`, where `id` is the idempotency key. The entry carries the ref updates as `(ref, old, new)` triples and a sha256 checksum over its canonical encoding. Staging assigns no sequence number; that is deliberate, because the position of an entry in the log is not known until publication.
+The pack key is `repos/<repo>/packs/<sha256>.<ms>-<nonce>.pack` and the entry key is `repos/<repo>/wal/<id>.<ms>-<nonce>.wal`, where `id` is the idempotency key and `<ms>-<nonce>` is the attempt stamp (Unix milliseconds plus 4 random bytes). A retry of the same push therefore writes new keys and never rewrites an old one; post 6 explains why that matters for garbage collection. The code above is the earlier form with content hash and id keys; the current `wal.Stage` uses `AttemptPackKey` and `AttemptEntryKey` and sets `CreatedAt` from the attempt stamp, which starts the publish deadline. The entry carries the ref updates as `(ref, old, new)` triples and a sha256 checksum over its canonical encoding. Staging assigns no sequence number; that is deliberate, because the position of an entry in the log is not known until publication.
 
 **Publish** (`internal/index/index.go`) is the only operation that changes what readers can see. The index is one JSON object per repository:
 
@@ -97,6 +97,8 @@ func (ix *Index) CheckRefs(updates []wal.RefUpdate) error {
 ```
 
 Each iteration reads the index and its version `ver`, validates, builds the successor, and tries to install it only if the version is still `ver`. A precondition failure means someone else published first, so the loop starts over with a fresh read, re-running `CheckRefs` against the new state. Retries use bounded, jittered exponential backoff (default 64 attempts). A store error that is retryable (`ErrUnavailable`, `ErrInjected`) is retried the same way, and exhaustion returns `ErrTooManyRetries`.
+
+**Two changes since this excerpt was written.** The pointer key is `e.StoredKey()`, the attempt key chosen at staging, not `wal.EntryKey(repo, id)`. And each iteration also enforces the publish deadline: an entry whose `CreatedAt` is older than `MaxStageAge` (5 minutes by default) is refused with `ErrStageExpired` before the CAS is sent, and the caller stages it again as a new attempt. The deadline does not affect the safety argument below; it exists so that garbage collection can be sound (post 6). Concurrent pushes to one repository are also coalesced by `PublishBatch` (group commit, decision D6), which applies the same checks per entry and publishes the non-conflicting ones with one CAS.
 
 ## 3. Safety: no lost updates, and one winner per race
 
@@ -215,7 +217,7 @@ A leader-based replicated log would give the same linearizable order (post 1 exp
 
 - **Safety is relative to the store's CAS.** The argument above is conditional on (a). The filesystem backend serializes CAS with a lock file. The S3 backend's own notes (`docs/s3-notes.md`) report that `TestS3CASRace` gave exactly one winner among 16 concurrent writers against a real MinIO and that older or other S3 compatible stores may ignore the conditional headers, so a new backend must pass that test before it is trusted.
 - **No batching, finite retry budget.** One CAS per push bounds per-repository throughput, and under extreme contention `ErrTooManyRetries` is a real outcome.
-- **Garbage.** Losers and crashed pushes leave staged objects. `compaction.Collect` removes unreferenced entries (and their packs) older than a retention window, and leaves orphan packs alone.
+- **Garbage.** Losers and crashed pushes leave staged objects. `compaction.Collect` removes unreferenced entries (and their packs) older than a retention window of at least 15 minutes, and orphan packs by their own key stamp; post 6 covers the race this once had.
 - **Ref semantics.** `CheckRefs` treats the absent ref and the zero id as equal, which matches Git, but only exact-value checks are supported, with no ref-name locking beyond the value.
 
 Previous: [post 1](01-why-wal-on-object-storage.md). Next: [post 3](03-replicas-gossip-and-freshness.md).

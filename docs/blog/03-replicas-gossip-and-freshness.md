@@ -1,6 +1,6 @@
 # Replicas, gossip and freshness
 
-*Halyard research notes, part 3 of 5*
+*Halyard research notes, part 3 of 7*
 
 **Abstract.** In Halyard a replica is a local bare Git repository plus a small state file recording how much of the log it has applied. It is a cache of the object store, never a peer with unique data. This post explains how a replica stays correct without trusting anyone: reads are gated by a conditional GET of the index, UDP gossip is only a hint that triggers the same verified path, a periodic anti-entropy poll covers lost hints, and any replica that disagrees with the index is rebuilt by replaying the index's pointers. For each mechanism we name the invariant and the test that demonstrates it.
 
@@ -15,6 +15,9 @@ A node keeps, per repository, a bare repo directory and a `state.json` (`interna
 type State struct {
 	AppliedSeq uint64          `json:"applied_seq"`
 	ETag       storage.Version `json:"etag"`
+	// Refs: number of refs at the last verification (added after the chaos
+	// findings in post 7; zero means unknown).
+	Refs int `json:"refs,omitempty"`
 }
 ```
 
@@ -173,7 +176,7 @@ Rebuild triggers in `Sync` are: no local repository, state claiming a sequence b
 - `TestStaleReplicaRecoversAfterCompactionAndGC` (`internal/compaction`): a replica falls behind, the entries it needs are merged and the old objects deleted, and its next sync still converges to the correct head. Either the merged pointer straddles its position and applies in full, or it rebuilds.
 - `TestStaleReplicaStateAheadOfIndexRebuilds`: write a state file claiming `AppliedSeq: 99`; the next sync notices the index is behind it and rebuilds to seq 1.
 
-Note what the "kill" in the third test is: the node is flagged disabled (`SetDisabled`) and its directory deleted. It is not a process crash. A real process crash test is not in the repository yet.
+Note what the "kill" in the third test is: the node is flagged disabled (`SetDisabled`) and its directory deleted. It is not a process crash. The chaos harness of post 7 adds in-process kill and restart (cancelling the node context, then starting a new node over the same disk, optionally wiped), which is closer but still not a `SIGKILL` of a subprocess.
 
 ## 5. Corruption detection
 
@@ -183,7 +186,11 @@ Two layers of integrity checking exist, and they differ in what they catch.
 
 **Local state integrity (disk to index).** `verify` compares `lr.Refs` to `idx.Refs` and runs a connectivity check on every tip. `TestCorruptedLocalRepoIsDetectedAndRebuilt` deletes every pack file in the local repository, publishes another push, and asserts that the next sync ends in `Rebuilt` with a clean `fsck`.
 
-Be careful about the scope of that last test. The corruption is noticed because a new publication forces the replica to do work: the entry cannot be applied to a repository missing its objects, so the replica falls back to a rebuild. A replica that is corrupted while sitting at the current index version gets a 304 and **serves without re-verifying its files**. We do not claim to detect that case; the node would serve the damaged repository until the next publication or an explicit rebuild. Closing it (for example with a periodic `git fsck`, or a connectivity check on advertise) is open work. This is also a spot where the article is silent (item [N] in our notes), so nothing in this section should be read as a description of what anyone else does.
+Be careful about the scope of that last test. The corruption is noticed because a new publication forces the replica to do work: the entry cannot be applied to a repository missing its objects, so the replica falls back to a rebuild. A replica that is corrupted while sitting at the current index version gets a 304, and when this post was first written it **served without re-verifying its files**.
+
+The randomized harness of post 7 showed this was a real bug and not only a theoretical gap: after a disk wipe, an eviction or a scrub, a node could answer a read with every ref absent although pushes had been acknowledged. Two changes followed (commit c0f690a). First, `State` now records the ref count, and on the 304 path `sync` checks `Repo.Intact`, `HasAnyRef` and `HasAnyObjects` (a few `stat` calls and one directory listing, no git process) and rebuilds before serving when the state claims refs but the disk has none or lost its objects or HEAD. The measured cost, on a busy 4 core machine at load about 20, was about 45 microseconds per read against about 2.2 ms for one `git for-each-ref` (`TestFastPathCheckCost`). Second, rebuilds are atomic: the new repository is built in a sibling directory and swapped in with a rename, and eviction and wipe rename into a trash directory that is deleted after a 3 second grace period, so a reader that already holds a handle sees an intact old copy and never an emptied or half-replayed one. `Node.Acquire` returns the repository plus a shared lease that blocks swap, eviction and wipe while a request uses it.
+
+What is still not covered: the check detects vanished refs, objects and HEAD, not arbitrary bit rot or a partly damaged pack at the current version (the periodic scrub and a failed apply find those), and the HTTP fetch handlers in `internal/node/http.go` still call `Fresh` rather than `Acquire`, so they have the atomic swap but not the lease. An external non-atomic `rm -rf` racing a read can still be listed as ref-less for that one read. This is also a spot where the article is silent (item [N] in our notes), so nothing in this section should be read as a description of what anyone else does.
 
 ## 6. Where the two failure modes meet
 
@@ -196,10 +203,10 @@ An entry uploaded but not yet indexed is invisible to replicas (I2 from post 1):
 ## 8. Limitations
 
 - **No fail-open read mode.** Store outages fail reads closed (decision D8's opt-in stale mode is unimplemented).
-- **Corruption at the current version is undetected** until the next publication (section 5).
+- **Corruption at the current version is detected only partly**: vanished refs, objects and HEAD are caught on the 304 path, other damage by the periodic scrub or the next failed apply (section 5).
 - **One conditional GET per read** adds a store round trip to every fetch. We have no measurements of its cost in this repository, so we make no latency claim.
-- **Gossip has no authentication or membership protocol.** Peers are set statically with `SetPeers`. Because hints are not trusted this affects load, not correctness, but a hostile sender can induce conditional GETs.
+- **Gossip has no authentication or membership protocol** (`docs/security.md` lists it as out of scope). Peers are set statically with `SetPeers`. Because hints are not trusted this affects load, not correctness, but a hostile sender can induce conditional GETs.
 - **Rebuild cost is proportional to the number of pointers in the index.** Compaction keeps that small, but we publish no measurements of rebuild time.
 - **Tests use in-process nodes** sharing a memory store, and UDP over loopback. Real network behaviour is not exercised.
 
-Previous: [post 2](02-atomic-publication-with-cas.md). Next: [post 4](04-testing-distributed-git-with-fault-injection.md). Post 5 covers the compaction that keeps rebuild short.
+Previous: [post 2](02-atomic-publication-with-cas.md). Next: [post 4](04-testing-distributed-git-with-fault-injection.md). Post 5 covers the compaction that keeps rebuild short, post 6 the garbage collection race, and post 7 what randomized testing found in the replica code described here.
