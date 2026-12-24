@@ -6,6 +6,7 @@ package coordinator
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/index"
 	"github.com/SumitKumar-17/distributed-git/internal/scheduler"
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
@@ -24,6 +26,9 @@ type Coordinator struct {
 	Reg    *scheduler.Registry
 	Store  storage.Store
 	Client *http.Client
+	// ServiceToken is sent (Bearer) on calls from the coordinator to nodes.
+	// When empty the caller's own Authorization header is forwarded instead.
+	ServiceToken string
 }
 
 func New(reg *scheduler.Registry, st storage.Store) *Coordinator {
@@ -37,7 +42,13 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func (c *Coordinator) Handler() http.Handler {
+// Handler serves the API with no authentication and the admin and fault
+// endpoints enabled (in-process use and tests). Binaries use HandlerWith.
+func (c *Coordinator) Handler() http.Handler { return c.HandlerWith(auth.Open()) }
+
+// HandlerWith serves the API behind an auth policy: heartbeat, overview,
+// fault and rebuild need the admin role when tokens are configured.
+func (c *Coordinator) HandlerWith(p *auth.Policy) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /api/heartbeat", func(w http.ResponseWriter, r *http.Request) {
@@ -70,16 +81,34 @@ func (c *Coordinator) Handler() http.Handler {
 	mux.HandleFunc("GET /api/overview", c.overview)
 	mux.HandleFunc("POST /api/fault/{node}/{action}", c.fault)
 	mux.HandleFunc("POST /api/rebuild/{node}/{repo...}", c.rebuild)
-	return mux
+	return p.Middleware(mux)
+}
+
+// setAuth adds credentials for a call to a node.
+func (c *Coordinator) setAuth(req *http.Request, caller *http.Request) {
+	switch {
+	case c.ServiceToken != "":
+		req.Header.Set("Authorization", "Bearer "+c.ServiceToken)
+	case caller != nil && caller.Header.Get("Authorization") != "":
+		req.Header.Set("Authorization", caller.Header.Get("Authorization"))
+	}
 }
 
 func (c *Coordinator) get(ctx context.Context, base, path string, out any) error {
+	return c.getFor(ctx, nil, base, path, out)
+}
+
+func (c *Coordinator) getFor(ctx context.Context, caller *http.Request, base, path string, out any) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(base, "/")+path, nil)
+	c.setAuth(req, caller)
 	resp, err := c.Client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: status %d", path, resp.StatusCode)
+	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
@@ -100,7 +129,7 @@ func (c *Coordinator) overview(w http.ResponseWriter, r *http.Request) {
 		go func(i int, n scheduler.NodeInfo) {
 			defer wg.Done()
 			var raw json.RawMessage
-			err := c.get(ctx, n.HTTPAddr, "/admin/status", &raw)
+			err := c.getFor(ctx, r, n.HTTPAddr, "/admin/status", &raw)
 			m := map[string]any{"name": n.Name, "http_addr": n.HTTPAddr, "gossip": n.Gossip, "last_seen": n.LastSeen, "healthy": n.Healthy, "reachable": err == nil}
 			applied[i] = map[string]uint64{}
 			if err == nil {
@@ -175,6 +204,7 @@ func (c *Coordinator) proxyPost(w http.ResponseWriter, r *http.Request, node, pa
 		u += "?" + q.Encode()
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), "POST", u, nil)
+	c.setAuth(req, r)
 	cl := &http.Client{Timeout: 5 * time.Minute}
 	resp, err := cl.Do(req)
 	if err != nil {

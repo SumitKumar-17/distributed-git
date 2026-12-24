@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/coordinator"
 	"github.com/SumitKumar-17/distributed-git/internal/scheduler"
 	"github.com/SumitKumar-17/distributed-git/internal/storage"
@@ -25,10 +26,17 @@ func main() {
 		log.Error("store", "err", err)
 		os.Exit(1)
 	}
+	pol, err := auth.OSEnv()
+	if err != nil {
+		log.Error("auth configuration", "err", err)
+		os.Exit(1)
+	}
+	pol.Describe(log, "coordinator")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	c := coordinator.New(scheduler.NewRegistry(*ttl), st)
-	srv := &http.Server{Addr: *listen, Handler: c.Handler()}
+	c.ServiceToken = auth.ServiceToken()
+	srv := &http.Server{Addr: *listen, Handler: c.HandlerWith(pol), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); srv.Shutdown(context.Background()) }()
 	log.Info("coordinator listening", "addr", *listen)
 	if err := srv.ListenAndServe(); err != http.ErrServerClosed {

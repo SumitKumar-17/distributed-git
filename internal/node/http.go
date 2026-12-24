@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/git"
 )
 
@@ -18,7 +19,14 @@ func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 // speaks protocol v0, v1 and v2 (the version a client requests in the
 // Git-Protocol header is passed to git through GIT_PROTOCOL); receive-pack is
 // always v0, as in git itself.
-func (n *Node) Handler() http.Handler {
+//
+// Handler applies no authentication and serves the admin API; it is for
+// in-process use and tests. Binaries use HandlerWith(auth.OSEnv()).
+func (n *Node) Handler() http.Handler { return n.HandlerWith(auth.Open()) }
+
+// HandlerWith is Handler behind an authentication and authorization policy
+// (see internal/auth and docs/security.md).
+func (n *Node) HandlerWith(p *auth.Policy) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if n.Disabled() {
@@ -30,7 +38,7 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("/metrics", n.metrics)
 	n.registerAdmin(mux)
 	mux.HandleFunc("/", n.git)
-	return mux
+	return p.Middleware(mux)
 }
 
 // parse extracts (repo, rest) from "/<repo>.git/<rest>".
@@ -101,23 +109,34 @@ func (n *Node) advertise(w http.ResponseWriter, r *http.Request, repo string) {
 	w.Write(body)
 }
 
-func body(r *http.Request, limit int64) ([]byte, error) {
-	var rd io.Reader = http.MaxBytesReader(nil, r.Body, limit)
-	if r.Header.Get("Content-Encoding") == "gzip" {
-		gz, err := gzip.NewReader(rd)
-		if err != nil {
-			return nil, err
-		}
-		defer gz.Close()
-		rd = gz
+// limitedBody returns the request body bounded to limit bytes both on the
+// wire and, for gzip, after decompression (so a small compressed body cannot
+// expand without bound). Exceeding either yields a *http.MaxBytesError.
+func limitedBody(w http.ResponseWriter, r *http.Request, limit int64) (io.Reader, func(), error) {
+	var rd io.Reader = http.MaxBytesReader(w, r.Body, limit)
+	if r.Header.Get("Content-Encoding") != "gzip" {
+		return rd, func() {}, nil
 	}
+	gz, err := gzip.NewReader(rd)
+	if err != nil {
+		return nil, nil, err
+	}
+	return http.MaxBytesReader(w, io.NopCloser(gz), limit), func() { gz.Close() }, nil
+}
+
+func body(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	rd, done, err := limitedBody(w, r, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	return io.ReadAll(rd)
 }
 
 func (n *Node) uploadPack(w http.ResponseWriter, r *http.Request, repo string) {
-	in, err := body(r, 64<<20)
+	in, err := body(w, r, 64<<20)
 	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		bodyError(w, err, "bad request")
 		return
 	}
 	lr, err := n.Fresh(r.Context(), repo)
@@ -141,17 +160,13 @@ func (n *Node) receivePack(w http.ResponseWriter, r *http.Request, repo string) 
 		http.Error(w, "push too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	var rd io.Reader = http.MaxBytesReader(w, r.Body, limit)
 	gzipped := r.Header.Get("Content-Encoding") == "gzip"
-	if gzipped {
-		gz, err := gzip.NewReader(rd)
-		if err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		defer gz.Close()
-		rd = gz
+	rd, done, err := limitedBody(w, r, limit)
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
 	}
+	defer done()
 	// The command list is parsed from the stream; the pack that follows is
 	// then read once, preallocated when the length is known, rather than
 	// buffered and copied again.
@@ -196,7 +211,7 @@ func (n *Node) receivePack(w http.ResponseWriter, r *http.Request, repo string) 
 func bodyError(w http.ResponseWriter, err error, msg string) {
 	var mb *http.MaxBytesError
 	if errors.As(err, &mb) {
-		http.Error(w, "push too large", http.StatusRequestEntityTooLarge)
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	http.Error(w, msg, http.StatusBadRequest)

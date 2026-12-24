@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/node"
 	"github.com/SumitKumar-17/distributed-git/internal/replication"
 	"github.com/SumitKumar-17/distributed-git/internal/scheduler"
@@ -35,6 +37,13 @@ func main() {
 	evictIdle := flag.Duration("evict-idle", 30*time.Minute, "evict local repos idle this long (0 disables); they rematerialize on demand")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+
+	pol, err := auth.OSEnv()
+	if err != nil {
+		log.Error("auth configuration", "err", err)
+		os.Exit(1)
+	}
+	pol.Describe(log, "storage-node")
 
 	st, err := storage.FromEnv(os.Getenv("DGIT_STORE"))
 	if err != nil {
@@ -78,7 +87,7 @@ func main() {
 	if *coord != "" {
 		go refreshHealthy(ctx, *coord, &healthy)
 	}
-	srv := &http.Server{Addr: *listen, Handler: n.Handler()}
+	srv := &http.Server{Addr: *listen, Handler: n.HandlerWith(pol), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); srv.Shutdown(context.Background()) }()
 	log.Info("storage node listening", "name", *name, "addr", *listen, "gossip", g.Addr())
 	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
@@ -98,12 +107,15 @@ func register(ctx context.Context, log *slog.Logger, n *node.Node, g *replicatio
 	for {
 		if !n.Disabled() {
 			b, _ := json.Marshal(info)
-			if resp, err := cl.Post(base+"/api/heartbeat", "application/json", bytes.NewReader(b)); err == nil {
+			if resp, err := doService(cl, "POST", base+"/api/heartbeat", bytes.NewReader(b)); err == nil {
+				if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+					log.Warn("heartbeat rejected by coordinator: check DGIT_SERVICE_TOKEN", "status", resp.StatusCode)
+				}
 				resp.Body.Close()
 			} else {
 				log.Warn("heartbeat failed", "err", err)
 			}
-			if resp, err := cl.Get(base + "/api/peers"); err == nil {
+			if resp, err := doService(cl, "GET", base+"/api/peers", nil); err == nil {
 				var peers map[string]string
 				if json.NewDecoder(resp.Body).Decode(&peers) == nil {
 					g.SetPeers(peers)
@@ -124,7 +136,7 @@ func refreshHealthy(ctx context.Context, coord string, out *atomic.Value) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
-		if resp, err := cl.Get(strings.TrimRight(coord, "/") + "/api/nodes"); err == nil {
+		if resp, err := doService(cl, "GET", strings.TrimRight(coord, "/")+"/api/nodes", nil); err == nil {
 			var ns []scheduler.NodeInfo
 			if json.NewDecoder(resp.Body).Decode(&ns) == nil {
 				var names []string
@@ -145,4 +157,18 @@ func refreshHealthy(ctx context.Context, coord string, out *atomic.Value) {
 		case <-t.C:
 		}
 	}
+}
+
+// doService sends a request to another Halyard service with the service
+// credential (DGIT_SERVICE_TOKEN), if configured.
+func doService(cl *http.Client, method, url string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	auth.SetService(req)
+	return cl.Do(req)
 }
