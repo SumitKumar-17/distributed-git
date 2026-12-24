@@ -7,7 +7,9 @@ export const metadata: Metadata = { title: "Documentation" };
 export const dynamic = "force-dynamic";
 
 const groups = [
+  ["Paper", "The working-draft paper and its reference list. Benchmark tables stay marked pending until a clean run lands."],
   ["Design", "The design as built: components, formats and the reasoning behind each choice."],
+  ["Verification", "How correctness is checked: randomized fault schedules, a TLA+ model and a deterministic simulator."],
   ["Research", "What the public article states, kept apart from our own decisions."],
   ["Reference", "Contracts and status."],
   ["Blog", "Longer essays on the protocol and how we test it."],

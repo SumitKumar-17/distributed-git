@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { usePoll } from "@/lib/usePoll";
 import { flattenNode, type NodeInfo, type Overview } from "@/lib/types";
 import { ago, bytes, fmtInt, nsToHuman } from "@/lib/format";
-import { BackendOffline } from "./BackendOffline";
+import { backendGate } from "./BackendState";
 
 function Stat({ v, k, tone }: { v: string; k: string; tone?: "ok" | "warn" | "fault" }) {
   return (
@@ -34,16 +34,8 @@ export function LiveDashboard() {
     return () => clearInterval(t);
   }, []);
 
-  if (ov.status === "loading") return <div className="empty">Connecting to the coordinator...</div>;
-  if (ov.status === "offline") return <BackendOffline target={ov.target} error={ov.error} />;
-  if (ov.status === "error" || !ov.data) {
-    return (
-      <div className="offline" role="alert">
-        <h2>Coordinator returned an error</h2>
-        <div>{ov.error ?? "Unexpected response"}. The coordinator is reachable but did not return an overview; check its logs.</div>
-      </div>
-    );
-  }
+  const gate = backendGate(ov);
+  if (gate || !ov.data) return gate;
   const o = ov.data;
   const nodes = (o.nodes ?? []).map(flattenNode);
   const repos = o.repos ?? [];

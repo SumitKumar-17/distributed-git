@@ -4,8 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { usePoll } from "@/lib/usePoll";
 import { flattenNode, type IndexEntry, type Overview, type RepoIndex } from "@/lib/types";
-import { bytes, fmtNum } from "@/lib/format";
-import { BackendOffline } from "./BackendOffline";
+import { bytes } from "@/lib/format";
+import { backendGate } from "./BackendState";
 
 const sizeOf = (e: IndexEntry) => e.size ?? e.pack?.size;
 
@@ -91,9 +91,8 @@ export function WalExplorer() {
   const ix = usePoll<RepoIndex>(url, 3000, ov.status === "online");
   const replicas = useMemo(() => repos.find((r) => r.repo === repo)?.replicas ?? [], [repos, repo]);
 
-  if (ov.status === "loading") return <div className="empty">Connecting to the coordinator...</div>;
-  if (ov.status === "offline") return <BackendOffline target={ov.target} error={ov.error} />;
-  if (ov.status === "error") return <div className="offline"><h2>Coordinator returned an error</h2>{ov.error}</div>;
+  const gate = backendGate(ov);
+  if (gate) return gate;
 
   const idx = ix.data;
   const entries = [...(idx?.entries ?? [])].sort((a, b) => a.seq - b.seq);
@@ -120,9 +119,10 @@ export function WalExplorer() {
       </div>
 
       {!repo && <div className="empty">The coordinator knows no repositories yet. Push one through the gateway, then pick it here.</div>}
-      {repo && ix.status === "loading" && <div className="empty">Reading the index...</div>}
-      {repo && ix.status === "offline" && <BackendOffline what="node" error={ix.error} target={ix.target} />}
-      {repo && ix.status === "error" && <div className="offline" role="alert"><h2>Could not read the index</h2>{ix.error}. The node must serve GET /admin/repos/{"{repo}"}/index (docs/admin-api.md).</div>}
+      {repo && ix.status === "loading" && <div className="empty" role="status">Reading the index...</div>}
+      {repo && ix.status === "offline" && backendGate(ix, "node")}
+      {repo && ix.status === "denied" && backendGate(ix, "node")}
+      {repo && ix.status === "error" && <div className="offline" role="alert"><h2>Could not read the index</h2>{ix.error}{ix.code ? ` (HTTP ${ix.code})` : ""}. The queried node must serve GET /admin/repos/{"{repo}"}/index (docs/admin-api.md).</div>}
 
       {idx && (
         <>
@@ -197,7 +197,7 @@ export function WalExplorer() {
                   A push is published when the index CAS succeeds, and only then does it get a sequence number. Packs and WAL entries uploaded before that are invisible here by design; a crash leaves them as garbage for the sweeper.
                 </p>
                 <p style={{ margin: "0.5rem 0 0" }}>
-                  {fmtNum((idx.recent_ids ?? []).length)} recent ids are kept for deduplicating retried pushes after compaction.
+                  {(idx.recent_ids ?? []).length} recent ids are kept for deduplicating retried pushes after compaction.
                 </p>
               </div>
             </section>

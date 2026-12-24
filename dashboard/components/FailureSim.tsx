@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePoll } from "@/lib/usePoll";
 import { flattenNode, type NodeInfo, type Overview } from "@/lib/types";
 import { nsToHuman } from "@/lib/format";
-import { BackendOffline } from "./BackendOffline";
+import { backendGate } from "./BackendState";
 
 interface LogRow {
   t: string;
@@ -12,6 +12,17 @@ interface LogRow {
   status: string;
   body: string;
   bad: boolean;
+}
+
+/** Turn a node's JSON reply into one readable line; fall back to the raw text. */
+function describe(status: number, text: string): string {
+  let j: Record<string, unknown> | null = null;
+  try { j = JSON.parse(text); } catch {}
+  if (status === 401 || status === 403) return "admin token missing or rejected; set HALYARD_ADMIN_TOKEN for this site";
+  if (j && typeof j.entries === "number" && typeof j.millis === "number") return `replayed ${j.entries} log entr${j.entries === 1 ? "y" : "ies"} in ${j.millis} ms`;
+  if (j && j.ok === true) return "ok";
+  if (j && typeof j.error === "string") return j.error;
+  return text.trim().slice(0, 300);
 }
 
 export function FailureSim() {
@@ -25,13 +36,22 @@ export function FailureSim() {
   const [rbNode, setRbNode] = useState("");
   const [rbRepo, setRbRepo] = useState("");
 
+  // A pending wipe confirmation expires, so a stray click minutes later cannot destroy a disk.
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(null), 6000);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setArmed(null); };
+    window.addEventListener("keydown", esc);
+    return () => { window.clearTimeout(t); window.removeEventListener("keydown", esc); };
+  }, [armed]);
+
   async function act(label: string, url: string, init?: RequestInit) {
     setBusy(label);
     let row: LogRow;
     try {
       const res = await fetch(url, { method: "POST", ...init });
       const text = await res.text();
-      row = { t: new Date().toLocaleTimeString(), what: label, status: `HTTP ${res.status}`, body: text.slice(0, 300), bad: !res.ok };
+      row = { t: new Date().toLocaleTimeString(), what: label, status: `HTTP ${res.status}`, body: describe(res.status, text), bad: !res.ok };
     } catch (e) {
       row = { t: new Date().toLocaleTimeString(), what: label, status: "network error", body: e instanceof Error ? e.message : String(e), bad: true };
     }
@@ -42,14 +62,20 @@ export function FailureSim() {
     nd.refresh();
   }
 
-  if (ov.status === "loading") return <div className="empty">Connecting to the coordinator...</div>;
-  if (ov.status === "offline") return <BackendOffline target={ov.target} error={ov.error} />;
-  if (ov.status === "error" || !ov.data) return <div className="offline"><h2>Coordinator returned an error</h2>{ov.error}</div>;
-
+  const gate = backendGate(ov);
+  if (gate || !ov.data) return gate;
   const nodes = (ov.data.nodes ?? []).map(flattenNode);
   const repos = ov.data.repos ?? [];
   const reg = new Map((nd.data ?? []).map((n) => [n.name, n]));
-  const lagging = repos.flatMap((r) => (r.replicas ?? []).filter((p) => p.lag_seq > 0).map((p) => ({ repo: r.repo, ...p })));
+  // One row per repository and node. The coordinator lists only nodes that hold a copy, so a wiped node would
+  // otherwise vanish from the table; show it explicitly as having no local copy.
+  const matrix = repos.flatMap((r) => nodes.map((n) => {
+    const p = (r.replicas ?? []).find((x) => x.node === n.name);
+    return { repo: r.repo, last: r.last_seq, node: n.name, applied: p ? p.applied_seq : null, lag: p ? p.lag_seq : null };
+  }));
+  matrix.sort((a, b) => Number(a.applied === null) - Number(b.applied === null));
+  const lagging = matrix.filter((m) => m.lag !== null && m.lag > 0);
+  const missing = matrix.filter((m) => m.applied === null).length;
   const rbN = rbNode || nodes[0]?.name || "";
   const rbR = rbRepo || repos[0]?.repo || "";
 
@@ -58,7 +84,7 @@ export function FailureSim() {
       <div className="offline" style={{ background: "var(--warn-soft)", borderColor: "color-mix(in srgb, var(--warn) 45%, var(--rule))" }}>
         <h2 style={{ color: "var(--warn)" }}>Acts on the local demo stack</h2>
         Buttons here call the fault API of the coordinator that this site is configured to use. They really stop nodes, delete their local repositories and drop gossip packets. The object store is not touched, which is the point:
-        everything should recover from it. The admin API is unauthenticated and meant for test environments only.
+        everything should recover from it. The fault API is for test environments only: with the demo tokens it is as open as the example values in <span className="mono">docker-compose.yml</span>. This site sends HALYARD_ADMIN_TOKEN from the server when it is set.
       </div>
 
       <section className="panel" aria-labelledby="fn-h">
@@ -79,12 +105,15 @@ export function FailureSim() {
                     <td className="mono">{n.gossip ? `drop ${Math.round((n.gossip.drop_rate ?? 0) * 100)}%, delay ${n.gossip.delay_ms ?? 0} ms` : "n/a"}</td>
                     <td>
                       <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                        <button className="btn danger" disabled={!!busy || n.disabled} onClick={() => act(`kill ${n.name}`, `/api/fault/${n.name}/kill`)}>Kill</button>
-                        <button className="btn" disabled={!!busy || (!n.disabled && !down)} onClick={() => act(`restart ${n.name}`, `/api/fault/${n.name}/restart`)}>Restart</button>
+                        <button className="btn danger" disabled={!!busy || n.disabled} aria-label={`Kill ${n.name}`} onClick={() => act(`kill ${n.name}`, `/api/fault/${n.name}/kill`)}>Kill</button>
+                        <button className="btn" disabled={!!busy || (!n.disabled && !down)} aria-label={`Restart ${n.name}`} onClick={() => act(`restart ${n.name}`, `/api/fault/${n.name}/restart`)}>Restart</button>
                         {armed === `wipe-${n.name}` ? (
-                          <button className="btn danger" disabled={!!busy} onClick={() => act(`wipe ${n.name}`, `/api/fault/${n.name}/wipe`)}>Confirm wipe</button>
+                          <>
+                            <button className="btn danger" disabled={!!busy} onClick={() => act(`wipe ${n.name}`, `/api/fault/${n.name}/wipe`)}>Confirm wipe {n.name}</button>
+                            <button className="btn" onClick={() => setArmed(null)}>Cancel</button>
+                          </>
                         ) : (
-                          <button className="btn danger" disabled={!!busy} onClick={() => setArmed(`wipe-${n.name}`)}>Wipe disk</button>
+                          <button className="btn danger" disabled={!!busy} aria-label={`Wipe disk of ${n.name}`} onClick={() => setArmed(`wipe-${n.name}`)}>Wipe disk</button>
                         )}
                       </div>
                     </td>
@@ -125,21 +154,23 @@ export function FailureSim() {
       <section className="panel" aria-labelledby="fs-h">
         <header>
           <span id="fs-h">System response</span>
-          <span className={`pill ${lagging.length ? "warn" : "ok"}`}><span className="dot" />{lagging.length ? `${lagging.length} replica${lagging.length === 1 ? "" : "s"} behind` : "all reachable replicas caught up"}</span>
+          <span className={`pill ${lagging.length ? "warn" : "ok"}`}><span className="dot" />{lagging.length ? `${lagging.length} replica${lagging.length === 1 ? "" : "s"} behind` : "every existing copy is caught up"}</span>
         </header>
+        {missing > 0 && <p style={{ margin: 0, padding: "0.6rem 1rem 0", fontFamily: "var(--font-sans)", fontSize: "0.78rem", color: "var(--ink-3)" }}>{missing} node and repository pair{missing === 1 ? " has" : "s have"} no local copy. That is normal after a wipe or for a repository a node was never asked to serve; the copy is rebuilt from the object store when needed.</p>}
         <div className="scroll-x">
           <table className="dtable">
-            <thead><tr><th>repository</th><th>replica</th><th className="n">applied</th><th className="n">last seq</th><th className="n">lag (entries)</th><th className="n">node max lag</th></tr></thead>
+            <thead><tr><th>repository</th><th>node</th><th className="n">applied seq</th><th className="n">last seq</th><th className="n">lag (entries)</th><th className="n" title="Largest apply lag this node has seen since it started">worst lag seen</th></tr></thead>
             <tbody>
-              {repos.length === 0 && <tr><td colSpan={6} style={{ color: "var(--ink-3)" }}>No repositories. Seed one first: POST /api/repos/{"{repo}"}/seed?commits=N on the coordinator.</td></tr>}
-              {repos.flatMap((r) => (r.replicas ?? []).map((p) => (
-                <tr key={r.repo + p.node}>
-                  <td className="mono">{r.repo}</td><td className="mono">{p.node}</td>
-                  <td className="n">{p.applied_seq}</td><td className="n">{r.last_seq}</td>
-                  <td className="n" style={{ color: p.lag_seq ? "var(--warn)" : undefined }}>{p.lag_seq}</td>
-                  <td className="n">{nsToHuman(nodes.find((n) => n.name === p.node)?.stats?.lag_max_ns)}</td>
+              {repos.length === 0 && <tr><td colSpan={6} style={{ color: "var(--ink-3)" }}>No repositories yet. Push one through the gateway (port 8000) and it appears here.</td></tr>}
+              {matrix.map((m) => (
+                <tr key={m.repo + m.node} style={m.applied === null ? { opacity: 0.7 } : undefined}>
+                  <td className="mono">{m.repo}</td><td className="mono">{m.node}</td>
+                  <td className="n">{m.applied === null ? <span style={{ color: "var(--ink-3)" }}>no local copy</span> : m.applied}</td>
+                  <td className="n">{m.last}</td>
+                  <td className="n" style={{ color: m.lag ? "var(--warn)" : undefined }}>{m.lag === null ? "n/a" : m.lag}</td>
+                  <td className="n">{nsToHuman(nodes.find((n) => n.name === m.node)?.stats?.lag_max_ns)}</td>
                 </tr>
-              )))}
+              ))}
             </tbody>
           </table>
         </div>

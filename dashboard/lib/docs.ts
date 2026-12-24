@@ -13,20 +13,37 @@ export interface DocMeta {
   file: string; // path relative to the repo root
   title: string;
   excerpt: string;
-  group: "Design" | "Research" | "Reference" | "Blog";
+  group: "Paper" | "Design" | "Verification" | "Research" | "Reference" | "Blog";
   order: number;
 }
 
-const ORDER = ["architecture", "protocol", "design-decisions", "research-notes", "s3-notes", "admin-api", "implementation-roadmap", "benchmarks"];
+const ORDER = [
+  "paper/halyard", "paper/references",
+  "architecture", "protocol", "design-decisions", "guarantees", "git-compatibility", "observability", "security",
+  "chaos-testing", "formal-verification", "simulation",
+  "research-notes", "related-work", "s3-notes",
+  "admin-api", "implementation-roadmap", "benchmarks", "HANDOFF",
+];
 const GROUP: Record<string, DocMeta["group"]> = {
+  "paper/halyard": "Paper",
+  "paper/references": "Paper",
   architecture: "Design",
   protocol: "Design",
   "design-decisions": "Design",
+  guarantees: "Design",
+  "git-compatibility": "Design",
+  observability: "Design",
+  security: "Design",
+  "chaos-testing": "Verification",
+  "formal-verification": "Verification",
+  simulation: "Verification",
   "research-notes": "Research",
+  "related-work": "Research",
   "s3-notes": "Research",
   "admin-api": "Reference",
   "implementation-roadmap": "Reference",
   benchmarks: "Reference",
+  HANDOFF: "Reference",
 };
 
 export function stripInline(md: string): string {
@@ -72,6 +89,14 @@ export function listDocs(): DocMeta[] {
     const slug = f.replace(/\.md$/, "");
     const idx = ORDER.indexOf(slug);
     add(`docs/${f}`, slug, GROUP[slug] ?? "Reference", idx >= 0 ? idx : 100);
+  }
+  const paperDir = path.join(DOCS_DIR, "paper");
+  if (fs.existsSync(paperDir)) {
+    for (const f of fs.readdirSync(paperDir).filter((x) => x.endsWith(".md")).sort()) {
+      const slug = `paper/${f.replace(/\.md$/, "")}`;
+      const idx = ORDER.indexOf(slug);
+      add(`docs/paper/${f}`, slug, "Paper", idx >= 0 ? idx : 50);
+    }
   }
   const blogDir = path.join(DOCS_DIR, "blog");
   if (fs.existsSync(blogDir)) {
