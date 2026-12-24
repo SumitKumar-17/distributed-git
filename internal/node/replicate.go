@@ -151,8 +151,8 @@ func (n *Node) EvictIdle(idle time.Duration) int {
 		if ok && time.Since(v.(time.Time)) < idle {
 			return true
 		}
-		if n.inflight.Load() > 0 {
-			return true
+		if n.pushesActive(repo) > 0 {
+			return true // a push of this repository is in flight
 		}
 		unlock := n.Replica.Lock(repo)
 		defer unlock()

@@ -85,11 +85,12 @@ func (n *Node) advertise(w http.ResponseWriter, r *http.Request, repo string) {
 		http.Error(w, "dumb protocol not supported", http.StatusForbidden)
 		return
 	}
-	lr, err := n.Fresh(r.Context(), repo)
+	lr, release, err := n.readRepo(r.Context(), repo)
 	if err != nil {
 		n.fail(w, "freshness check failed", err)
 		return
 	}
+	defer release()
 	proto := git.SanitizeProtocol(r.Header.Get("Git-Protocol"))
 	body, err := lr.AdvertiseProto(r.Context(), svc, proto)
 	if err != nil {
@@ -139,11 +140,12 @@ func (n *Node) uploadPack(w http.ResponseWriter, r *http.Request, repo string) {
 		bodyError(w, err, "bad request")
 		return
 	}
-	lr, err := n.Fresh(r.Context(), repo)
+	lr, release, err := n.readRepo(r.Context(), repo)
 	if err != nil {
 		n.fail(w, "freshness check failed", err)
 		return
 	}
+	defer release() // the lease spans the whole (possibly slow) transfer
 	n.Stats.Fetches.Add(1)
 	noCache(w)
 	w.Header().Set("Content-Type", "application/x-git-upload-pack-result")

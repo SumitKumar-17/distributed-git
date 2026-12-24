@@ -13,10 +13,12 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/SumitKumar-17/distributed-git/internal/auth"
 	"github.com/SumitKumar-17/distributed-git/internal/git"
 	"github.com/SumitKumar-17/distributed-git/internal/index"
 	"github.com/SumitKumar-17/distributed-git/internal/materializer"
@@ -35,6 +37,9 @@ type Config struct {
 	// ScrubEveryTicks runs an integrity scrub every N anti-entropy ticks (default 15).
 	ScrubEveryTicks int
 	Index           index.Options
+	// PushLockWait bounds how long a push waits for an earlier push to the
+	// same ref on this node (default 30s).
+	PushLockWait time.Duration
 }
 
 type Node struct {
@@ -45,7 +50,8 @@ type Node struct {
 	Lat     Latency
 	log     *slog.Logger
 
-	inflight atomic.Int64 // pushes between ref-transaction prepare and commit/abort
+	gate     pushGate
+	refLocks refLocks
 	hintCtx  context.Context
 	gossip   *replication.Gossiper
 	pending  sync.Map // repo -> struct{}: coalesces concurrent hint-triggered syncs
@@ -71,7 +77,7 @@ type Stats struct {
 	Pushes, PushConflicts, PushErrors, Fetches, Syncs, Rebuilds, Fresh   atomic.Int64
 	PushNanos, SyncNanos                                                 atomic.Int64
 	Compactions, CompactionErrors, CompactNanos, ScrubRepairs, Evictions atomic.Int64
-	PushRetries                                                          atomic.Int64
+	PushRetries, PushRejected                                            atomic.Int64
 }
 
 // ErrRetryable marks a failure that happened before anything was published:
@@ -80,9 +86,29 @@ var ErrRetryable = errors.New("node: retryable: push not published")
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,3}$`)
 
-// ValidRepo rejects names that could escape the data directory.
+var segBad = regexp.MustCompile(`\.new-\d+`)
+
+// ValidRepo rejects names that could escape the data directory or nest local
+// state (repository directories, state files, rebuild temporaries, the trash
+// and the empty repository) inside another repository's directory: no segment
+// may end in .git, .lock or .state.json, equal .trash or .empty, or contain
+// .new-<digits>. Names under a service endpoint prefix (auth.ReservedRepo)
+// are refused too.
 func ValidRepo(name string) bool {
-	return repoRe.MatchString(name) && !regexp.MustCompile(`(^|/)\.\.?(/|$)`).MatchString(name)
+	if !repoRe.MatchString(name) || auth.ReservedRepo(name) {
+		return false
+	}
+	for _, seg := range strings.Split(name, "/") {
+		switch {
+		case seg == "." || seg == ".." || seg == ".trash" || seg == ".empty":
+			return false
+		case strings.HasSuffix(seg, ".git"), strings.HasSuffix(seg, ".lock"), strings.HasSuffix(seg, ".state.json"):
+			return false
+		case segBad.MatchString(seg):
+			return false
+		}
+	}
+	return true
 }
 
 func New(cfg Config) (*Node, error) {
@@ -143,25 +169,36 @@ func (n *Node) fresh(ctx context.Context, repo string) (*git.Repo, uint64, error
 	return lr, gen, nil
 }
 
-// Acquire is Fresh plus a lease: until release is called the repository
-// directory is not replaced, evicted or wiped by this node, so a request can
-// run several git processes against one stable directory. The holder must not
+// Acquire is Fresh plus a lease: until release is called the repository is
+// not evicted or wiped by this node, and a directory replaced by a rebuild
+// (scrub repair, catch-up fallback) is kept on disk until the lease is
+// released. A rebuild does not wait for leases, so several git processes run
+// by one lease holder may see the old directory and then the new one; both
+// are complete repositories. A holder that needs one stable directory for
+// several processes must check Replica.Gen (see prepare). The holder must not
 // call Fresh, Scrub or anything else that takes the replica lock before
 // release. Wipe waits for leases; eviction skips a leased repository.
 func (n *Node) Acquire(ctx context.Context, repo string) (*git.Repo, func(), error) {
+	lr, _, rel, err := n.acquire(ctx, repo)
+	return lr, rel, err
+}
+
+// acquire is Acquire that also returns the replacement generation the lease
+// was taken at.
+func (n *Node) acquire(ctx context.Context, repo string) (*git.Repo, uint64, func(), error) {
 	for i := 0; i < 8; i++ {
 		lr, gen, err := n.fresh(ctx, repo)
 		if err != nil {
-			return nil, nil, err
+			return nil, 0, nil, err
 		}
 		rel := n.Replica.RLock(repo)
 		if n.Replica.Gen(repo) == gen {
 			var once sync.Once
-			return lr, func() { once.Do(rel) }, nil
+			return lr, gen, func() { once.Do(rel) }, nil
 		}
 		rel() // replaced between the freshness check and the lease: check again
 	}
-	return nil, nil, fmt.Errorf("%w: repository kept being replaced", ErrRetryable)
+	return nil, 0, nil, fmt.Errorf("%w: repository kept being replaced", ErrRetryable)
 }
 
 // PushResult is the per-ref outcome of a push.
@@ -176,14 +213,55 @@ type PushResult struct {
 // transaction cannot be prepared although the index agrees with the client.
 const pushAttempts = 4
 
-// prepared is the outcome of the local part of a push (steps 1 to 3a).
+// prepared is the outcome of the local part of a push (steps 1 to 3a). The
+// lease on the local directory is already released: the prepared transaction
+// holds only its own ref locks, and a replacement of the directory during the
+// index CAS merely turns the later local commit into a no-op that the next
+// catch-up repairs from the log.
 type prepared struct {
-	txn     *git.RefTxn
-	release func()
-	fixed   []byte
-	res     *PushResult // final result, when the push ends here
-	retry   bool
-	cause   error
+	txn   *git.RefTxn
+	fixed []byte
+	res   *PushResult // final result, when the push ends here
+	retry bool
+	cause error
+}
+
+// validateCommands checks everything a client controls before any state is
+// touched. A non-nil result rejects the whole push (atomic, like git's own
+// all-or-nothing report for a malformed request).
+func validateCommands(cmds []git.Command) *PushResult {
+	reasons := make([]string, len(cmds))
+	seen := map[string]bool{}
+	bad := false
+	for i, c := range cmds {
+		switch {
+		case wal.ValidRefName(c.Ref) != nil:
+			reasons[i] = "invalid ref name"
+		case wal.ValidSHA(c.Old) != nil || wal.ValidSHA(c.New) != nil:
+			reasons[i] = "invalid object id"
+		case seen[c.Ref]:
+			reasons[i] = "multiple updates for one ref"
+		}
+		seen[c.Ref] = true
+		if reasons[i] != "" {
+			bad = true
+		}
+	}
+	if !bad {
+		return nil
+	}
+	res := &PushResult{Failed: map[string]string{}}
+	for i, c := range cmds {
+		if reasons[i] != "" {
+			res.Failed[c.Ref] = reasons[i]
+		}
+	}
+	for _, c := range cmds {
+		if _, ok := res.Failed[c.Ref]; !ok {
+			res.Failed[c.Ref] = "push rejected: another command in it is invalid"
+		}
+	}
+	return res
 }
 
 // Push ingests a pack, durably stages and publishes the ref updates, then
@@ -195,15 +273,40 @@ type prepared struct {
 // (ErrRetryable): the push was not published and may be re-sent unchanged. A
 // ref transaction that cannot be prepared while the index agrees with the
 // client is never reported as a conflict.
+//
+// Pushes to the same ref of the same repository are serialized in this
+// process (refs are locked in sorted order for multi-ref pushes), so a push
+// that races another on this node waits for it and then conflicts cleanly
+// instead of failing to lock the ref in the local repository.
 func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack []byte) (*PushResult, error) {
 	start := time.Now()
 	defer func() { d := time.Since(start); n.Stats.PushNanos.Add(int64(d)); n.Lat.Push.Observe(d) }()
 	n.Stats.Pushes.Add(1)
-	// Counts pushes on this node, including their local transaction: it is
-	// what makes "only push in flight" decisions (stale lock removal,
+	cmds = append([]git.Command(nil), cmds...)
+	for i := range cmds {
+		if cmds[i].Old == "" {
+			cmds[i].Old = wal.ZeroSHA
+		}
+	}
+	if res := validateCommands(cmds); res != nil {
+		n.log.Warn("push rejected: invalid command", "repo", repo, "commands", len(cmds))
+		n.Stats.PushRejected.Add(1)
+		return res, nil
+	}
+	names := make([]string, len(cmds))
+	for i, c := range cmds {
+		names[i] = c.Ref
+	}
+	unlockRefs, err := n.lockRefs(ctx, repo, names)
+	if err != nil {
+		n.Stats.PushErrors.Add(1)
+		return nil, err
+	}
+	defer unlockRefs()
+	// Counts pushes of this repository, including their local transaction: it
+	// is what makes "only push in flight" decisions (stale lock removal,
 	// eviction) safe.
-	n.inflight.Add(1)
-	defer n.inflight.Add(-1)
+	defer n.beginPush(repo)()
 
 	var updates []wal.RefUpdate
 	var tips []string
@@ -244,31 +347,33 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 	id, err := newID()
 	if err != nil {
 		txn.Abort()
-		p.release()
 		return nil, err
 	}
 	r, err := n.Refs.Commit(ctx, refs.Request{Repo: repo, ID: id, Pack: fixed, Updates: updates})
 	if err != nil {
 		txn.Abort()
 		var rc *index.RefConflict
-		if errors.As(err, &rc) {
-			if alreadyApplied(rc, cmds) {
-				// A retried push whose first attempt was published but not acknowledged.
-				res.Seq = 0
-				n.log.Info("push already applied", "repo", repo, "ref", rc.Ref)
-			} else {
-				p.release()
-				n.Stats.PushConflicts.Add(1)
-				for _, c := range cmds {
-					res.Failed[c.Ref] = "stale info: ref was updated concurrently"
-				}
-				return res, nil
-			}
-		} else {
-			p.release()
+		if !errors.As(err, &rc) {
 			n.Stats.PushErrors.Add(1)
 			return nil, err
 		}
+		// The CAS rejected the push. It is acknowledged anyway only when the
+		// log already holds every one of its updates (a retried push whose
+		// first attempt was published but not acknowledged); one matching ref
+		// among several is not enough.
+		idx, _, ierr := index.Load(ctx, n.Cfg.Store, repo)
+		if ierr != nil {
+			n.Stats.PushErrors.Add(1)
+			return nil, fmt.Errorf("%w: conflict re-check failed: %v", ErrRetryable, ierr)
+		}
+		if !allApplied(idx.Refs, cmds) {
+			n.Stats.PushConflicts.Add(1)
+			for _, c := range cmds {
+				res.Failed[c.Ref] = "stale info: ref was updated concurrently"
+			}
+			return res, nil
+		}
+		n.log.Info("push already applied", "repo", repo, "ref", rc.Ref)
 	} else {
 		res.Seq = r.Seq
 		if n.gossip != nil {
@@ -284,7 +389,6 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 	} else {
 		txn.Abort()
 	}
-	p.release() // the post-publish Fresh may replace the directory
 	if _, err := n.Fresh(ctx, repo); err != nil {
 		n.log.Warn("post-publish local apply failed", "repo", repo, "err", err)
 	}
@@ -292,23 +396,20 @@ func (n *Node) Push(ctx context.Context, repo string, cmds []git.Command, pack [
 }
 
 // prepare runs steps 1 to 3a of a push under a lease on the local repository.
-// On success the lease is still held (release) together with the prepared
-// transaction.
+// The lease is released before it returns: a rebuild may replace the
+// directory at any moment, which every step below tolerates by checking the
+// replacement generation and retrying.
 func (n *Node) prepare(ctx context.Context, repo string, cmds []git.Command, changes []git.RefChange, tips []string, pack []byte) prepared {
 	// 1. Fresh local view so thin packs resolve against current objects.
-	lr, release, err := n.Acquire(ctx, repo)
+	lr, gen, release, err := n.acquire(ctx, repo)
 	if err != nil {
 		if errors.Is(err, ErrRetryable) {
 			return prepared{retry: true, cause: err}
 		}
 		return prepared{cause: err}
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			release()
-		}
-	}()
+	defer release()
+	replaced := func() bool { return n.Replica.Gen(repo) != gen }
 	// An acknowledged-but-lost push retried by the client: every ref already
 	// holds the requested value, so report success without publishing again.
 	if cur, err := lr.Refs(ctx); err == nil && allApplied(cur, cmds) {
@@ -319,9 +420,9 @@ func (n *Node) prepare(ctx context.Context, repo string, cmds []git.Command, cha
 	// 2. Ingest the pack locally (completes thin packs) and verify connectivity.
 	var fixed []byte
 	if len(pack) > 0 {
-		path, err := lr.IndexPack(ctx, bytesReader(pack))
+		path, err := lr.IndexPackStrict(ctx, bytesReader(pack))
 		if err != nil {
-			if damaged(lr) {
+			if replaced() || n.damaged(ctx, repo, lr) {
 				return prepared{retry: true, cause: err}
 			}
 			n.log.Warn("unpack failed", "repo", repo, "err", err)
@@ -335,24 +436,22 @@ func (n *Node) prepare(ctx context.Context, repo string, cmds []git.Command, cha
 		}
 	}
 	if err := lr.CheckConnected(ctx, tips); err != nil {
-		if damaged(lr) {
+		if replaced() || n.damaged(ctx, repo, lr) {
 			return prepared{retry: true, cause: err}
 		}
 		return prepared{res: &PushResult{Failed: map[string]string{}, UnpackErr: "missing necessary objects"}}
 	}
 	// 3a. Prepare the reference transaction on the local repo: lock the refs
 	// and verify old values, as git's own two-phase ref update. This
-	// serializes same-node pushes and rejects stale clients early.
+	// rejects stale clients early.
 	n.hook("push:before-prepare")
 	// The git helper process outlives request cancellation so that Abort can
 	// always release the locks.
 	txn, err := lr.BeginRefTxn(context.WithoutCancel(ctx), changes)
 	if err == nil {
-		ok = true
-		return prepared{txn: txn, release: release, fixed: fixed}
+		n.hook("push:prepared")
+		return prepared{txn: txn, fixed: fixed}
 	}
-	release()
-	ok = true
 	// Not prepared. Nothing was published. Decide between a genuine
 	// conflict and local trouble by asking the index, not the local disk.
 	idx, _, ierr := index.Load(ctx, n.Cfg.Store, repo)
@@ -368,13 +467,29 @@ func (n *Node) prepare(ctx context.Context, repo string, cmds []git.Command, cha
 		return prepared{res: res}
 	}
 	n.log.Warn("ref transaction not prepared although the index agrees, retrying", "repo", repo, "err", err)
+	release() // clearStaleLocks takes the replica lock, which a lease holder must not
 	n.clearStaleLocks(repo)
 	return prepared{retry: true, cause: err}
 }
 
 // damaged reports whether the repository directory was removed or emptied
-// under the caller (as opposed to the request itself being bad).
-func damaged(lr *git.Repo) bool { return !lr.Intact() || !lr.HasAnyObjects() }
+// under the caller (as opposed to the request itself being bad). A repository
+// that is intact but holds no objects is damaged only if the index says it
+// should hold some: an empty repository receiving its first (bad) push is
+// simply empty.
+func (n *Node) damaged(ctx context.Context, repo string, lr *git.Repo) bool {
+	if !lr.Intact() {
+		return true
+	}
+	if lr.HasAnyObjects() {
+		return false
+	}
+	idx, _, err := index.Load(ctx, n.Cfg.Store, repo)
+	if err != nil {
+		return true // cannot tell: retry rather than blame the client
+	}
+	return idx.LastSeq > 0 || len(idx.Refs) > 0
+}
 
 // indexAgrees reports whether the index holds every command's old value.
 func indexAgrees(idx *index.Index, cmds []git.Command) bool {
@@ -395,17 +510,17 @@ func indexAgrees(idx *index.Index, cmds []git.Command) bool {
 }
 
 // clearStaleLocks removes leftover ref lock files, but only when this is the
-// only push in flight and no catch-up is running (it takes the replica lock),
-// so a lock file can only be residue of a crashed process.
+// only push in flight on the repository (new pushes wait until it is done)
+// and no catch-up is running (it takes the replica lock), so a lock file can
+// only be residue of a crashed process.
 func (n *Node) clearStaleLocks(repo string) {
 	unlock := n.Replica.Lock(repo)
 	defer unlock()
-	if n.inflight.Load() != 1 {
-		return
-	}
-	if lr, err := git.Open(n.Replica.Dir(repo)); err == nil && lr.RemoveStaleRefLocks() > 0 {
-		n.log.Warn("removed stale ref locks", "repo", repo)
-	}
+	n.exclusivePush(repo, func() {
+		if lr, err := git.Open(n.Replica.Dir(repo)); err == nil && lr.RemoveStaleRefLocks() > 0 {
+			n.log.Warn("removed stale ref locks", "repo", repo)
+		}
+	})
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -423,15 +538,6 @@ func (n *Node) hook(stage string) {
 	if n.TestHook != nil {
 		n.TestHook(stage)
 	}
-}
-
-func alreadyApplied(rc *index.RefConflict, cmds []git.Command) bool {
-	for _, c := range cmds {
-		if c.Ref == rc.Ref {
-			return rc.Have == c.New
-		}
-	}
-	return false
 }
 
 func newID() (string, error) {
