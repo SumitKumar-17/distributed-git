@@ -278,3 +278,40 @@ func TestCollectKeepsRecentAndLiveObjects(t *testing.T) {
 	}
 	assertRebuilds(t, st, e.head)
 }
+
+// Ref-only pushes (new branches at an existing commit, deletes) add no
+// objects; the real compactor must merge them and a rebuild must still match.
+func TestCompactionMergesRefOnlyPushes(t *testing.T) {
+	ctx := context.Background()
+	st := storage.NewMemory()
+	e := newEnv(t, st)
+	c := e.compactor(t, st)
+	if err := e.push("base"); err != nil {
+		t.Fatal(err)
+	}
+	const n = 120
+	for i := 0; i < n; i++ {
+		ref := fmt.Sprintf("refs/heads/b%d", i%3)
+		var ups wal.RefUpdate
+		// create, then delete, on three rotating branches: no objects either way
+		if i < 3 {
+			ups = wal.RefUpdate{Ref: ref, Old: wal.ZeroSHA, New: e.head}
+		} else if (i/3)%2 == 1 {
+			ups = wal.RefUpdate{Ref: ref, Old: e.head, New: wal.ZeroSHA}
+		} else {
+			ups = wal.RefUpdate{Ref: ref, Old: wal.ZeroSHA, New: e.head}
+		}
+		if _, err := e.mgr.Commit(ctx, refs.Request{Repo: "o/r", ID: fmt.Sprint("ro", i), Updates: []wal.RefUpdate{ups}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Compact(ctx, "o/r"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx, _, _ := index.Load(ctx, st, "o/r")
+	t.Logf("%d ref-only pushes: %d pointers", n, len(idx.Entries))
+	if len(idx.Entries) > 30 {
+		t.Fatalf("ref-only pushes not compacted: %d pointers", len(idx.Entries))
+	}
+	assertRebuilds(t, st, e.head)
+}

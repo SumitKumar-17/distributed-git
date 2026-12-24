@@ -113,3 +113,31 @@ func TestPolicyWriteAmplification(t *testing.T) {
 		t.Logf("write amplification %.2f", amp)
 	}
 }
+
+// Pushes that add no objects have pack size 0. Before sizes were floored the
+// suffix rule never fired on them (0 < ratio*0 is false) and the index grew by
+// one pointer per push.
+func TestPolicyMergesRunsOfZeroSizePointers(t *testing.T) {
+	const n = 5000
+	sizes := make([]int64, n)
+	counts, merges := simulate(&Compactor{}, sizes)
+	bound := 4 + int(math.Ceil(math.Log(float64(n)/float64(MinWeight))/math.Log(4.0/3)))
+	maxc := 0
+	for _, k := range counts {
+		maxc = max(maxc, k)
+	}
+	t.Logf("zero-size pushes=%d max pointers=%d (bound %d) final=%d merges=%d", n, maxc, bound, counts[n-1], merges)
+	if maxc > bound {
+		t.Fatalf("%d pointers exceeds the bound %d", maxc, bound)
+	}
+}
+
+// Ref-only pushes behind one large pack must not accumulate either.
+func TestPolicyZeroSizeBehindLargePack(t *testing.T) {
+	sizes := make([]int64, 4001)
+	sizes[0] = 1 << 20
+	counts, _ := simulate(&Compactor{}, sizes)
+	if last := counts[len(counts)-1]; last > 40 {
+		t.Fatalf("%d pointers after 4000 ref-only pushes", last)
+	}
+}

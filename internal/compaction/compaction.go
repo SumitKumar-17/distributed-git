@@ -11,6 +11,12 @@
 // times, unlike a full snapshot that rewrites the whole repository every time.
 // The highest `to` of any compaction pointer is the compaction frontier.
 //
+// Pointers that carry no pack (ref-only pushes) count as MinWeight bytes when
+// planning, so runs of them are merged too and the index stays bounded.
+//
+// Pointers that carry no pack (ref-only pushes) count as MinWeight bytes when
+// planning, so runs of them are merged too and the index stays bounded.
+//
 // Safety argument (design D9/D15):
 //   - The compaction entry and its pack are immutable and uploaded before they
 //     are referenced.
@@ -137,17 +143,41 @@ func (c *Compactor) ratio() float64 {
 // merge rewrites the tail plus one pointer smaller than ratio times the tail,
 // so each byte is rewritten O(log n) times. Any contiguous range is a valid
 // merge (see the safety argument above), so the rule is free to pick one.
+//
+// Sizes are floored at MinWeight (see weight). A pointer that adds no objects
+// (ref moves to existing commits, branch or tag deletes) has pack size 0, and
+// with raw sizes `0 < ratio*0` is false, so a run of them was never merged and
+// the index grew without bound until a non-empty push arrived. With the floor
+// every pointer weighs at least 1, the suffix of k empty pointers weighs k, and
+// the rule merges them like any other run; the merged pointer again weighs 1,
+// so n ref-only pushes settle at O(log n) pointers. The pointer count bound
+// holds with "smallest push" read as MinWeight.
+//
+// Sizes are floored at MinWeight. A pointer that adds no objects (ref moves to
+// existing commits, branch or tag deletes) has pack size 0, and with raw sizes
+// `0 < ratio*0` is false, so a run of them was never merged and the index grew
+// without bound until a non-empty push arrived. With the floor every pointer
+// weighs at least 1, a suffix of k empty pointers weighs k, and the rule merges
+// them like any other run; the merged pointer again weighs 1 (it carries no
+// pack), so n ref-only pushes settle at O(log n) pointers. The pointer count
+// bound holds with "smallest push" read as MinWeight.
 func (c *Compactor) plan(ptrs []index.Pointer) (i, j int, ok bool) {
 	n, m := len(ptrs), c.minMerge()
 	var tail int64
 	for k := n - 1; k >= 0; k-- {
-		if n-k >= m && float64(ptrs[k].Size) < c.ratio()*float64(tail) {
+		w := weight(ptrs[k].Size)
+		if n-k >= m && float64(w) < c.ratio()*float64(tail) {
 			return k, n, true
 		}
-		tail += ptrs[k].Size
+		tail += w
 	}
 	return 0, 0, false
 }
+
+// MinWeight is the least size, in bytes, a pointer counts as when planning.
+const MinWeight = 1
+
+func weight(size int64) int64 { return max(size, MinWeight) }
 
 // Compact merges until the geometric invariant holds. It is safe to run
 // concurrently with pushes and other compactors, and to crash at any point.
